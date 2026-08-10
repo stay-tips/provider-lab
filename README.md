@@ -17,6 +17,39 @@ with state inspection, datasets, traffic capture and ordered fault injection.
 Provider-compatible endpoints listen on `9090`; the management UI and Control API listen on
 `9091`. Provider Lab is test tooling and must not be deployed to production.
 
+## Docker
+
+Docker Compose is the recommended way to build and run the complete Lab, including the management
+UI:
+
+```bash
+docker compose up --build -d
+docker compose ps
+```
+
+Once the healthcheck reports `healthy`, the two surfaces are available at:
+
+- Management UI: <http://127.0.0.1:9091/>
+- Control API: <http://127.0.0.1:9091/api/docs>
+- Provider gateway: <http://127.0.0.1:9090/>
+
+Verify readiness from the command line:
+
+```bash
+curl --fail http://127.0.0.1:9090/health
+curl --fail http://127.0.0.1:9091/api/health
+```
+
+Inspect logs or stop and remove the container with:
+
+```bash
+docker compose logs --follow provider-lab
+docker compose down
+```
+
+Both published ports bind only to `127.0.0.1`. Provider state is in memory and is reset whenever
+the container is recreated.
+
 ## Provider catalog
 
 | Provider | Lab status | Protocol | Local prefix | Operations |

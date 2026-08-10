@@ -10,6 +10,7 @@ cover:
 - AlloggiatiWeb
 - OpenAPI e-signature,
 - ISTAT
+- and more to come...
 
 with state inspection, datasets, traffic capture and ordered fault injection.
 

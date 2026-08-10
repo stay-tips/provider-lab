@@ -1,0 +1,1 @@
+"""ISTAT provider adapter."""

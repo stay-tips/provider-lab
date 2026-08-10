@@ -1,0 +1,3 @@
+id,placeId,title,location,address,totalScore,reviewsCount,categoryName,imageUrls
+place-001,synthetic-place-001,Synthetic Trattoria Roma,"{""lat"":41.8902,""lng"":12.4922}","Via Test 1, Roma",4.8,128,Italian restaurant,[]
+place-002,synthetic-place-002,Synthetic Museum Roma,"{""lat"":41.8986,""lng"":12.4768}","Piazza Test 2, Roma",4.6,64,Museum,[]

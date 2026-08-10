@@ -1,0 +1,44 @@
+schema: stay-tips-consumer-contract/v1
+provider: channex
+status: implemented
+base_path: /channex/api/v1
+authentication:
+  header: "user-api-key: <CHANNEX_API_KEY>"
+sources:
+  consumer_code:
+    - ../api/integrations/channex/client.py
+    - ../api/integrations/channex/webhooks.py
+operations:
+  - { id: create_property, method: POST, path: /properties }
+  - { id: update_property, method: PUT, path: "/properties/{property_id}" }
+  - { id: list_properties, method: GET, path: /properties }
+  - { id: create_room_type, method: POST, path: /room_types }
+  - { id: update_room_type, method: PUT, path: "/room_types/{room_type_id}" }
+  - { id: create_rate_plan, method: POST, path: /rate_plans }
+  - { id: update_rate_plan, method: PUT, path: "/rate_plans/{rate_plan_id}" }
+  - { id: create_tax, method: POST, path: /taxes }
+  - { id: create_tax_set, method: POST, path: /tax_sets }
+  - { id: list_tax_sets, method: GET, path: /tax_sets, query: ["filter[property_id]"] }
+  - { id: push_restrictions, method: POST, path: /restrictions }
+  - { id: push_availability, method: POST, path: /availability }
+  - { id: get_availability, method: GET, path: /availability }
+  - { id: create_hotel_policy, method: POST, path: /hotel_policies }
+  - { id: update_hotel_policy, method: PUT, path: "/hotel_policies/{policy_id}" }
+  - { id: create_cancellation_policy, method: POST, path: /cancellation_policies }
+  - { id: update_cancellation_policy, method: PUT, path: "/cancellation_policies/{policy_id}" }
+  - { id: list_property_facilities, method: GET, path: /property_facilities }
+  - { id: create_group, method: POST, path: /groups }
+  - { id: update_group, method: PUT, path: "/groups/{group_id}" }
+  - { id: add_property_to_group, method: POST, path: "/groups/{group_id}/properties/{property_id}" }
+  - { id: create_one_time_token, method: POST, path: /auth/one_time_token }
+  - { id: list_message_threads, method: GET, path: /message_threads }
+  - { id: get_message_thread, method: GET, path: "/message_threads/{thread_id}" }
+  - { id: list_thread_messages, method: GET, path: "/message_threads/{thread_id}/messages" }
+  - { id: send_message, method: POST, path: "/message_threads/{thread_id}/messages" }
+  - { id: close_thread, method: POST, path: "/message_threads/{thread_id}/close" }
+  - { id: mark_no_reply, method: POST, path: "/message_threads/{thread_id}/no_reply_needed" }
+  - { id: booking_revision_feed, method: GET, path: /booking_revisions/feed }
+  - { id: ack_booking_revision, method: POST, path: "/booking_revisions/{revision_id}/ack" }
+webhooks:
+  authentication: "X-Webhook-Secret shared secret with rotation support"
+  state: "booking/message events are persisted, deduplicated and acknowledged"

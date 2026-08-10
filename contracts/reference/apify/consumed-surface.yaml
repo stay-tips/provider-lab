@@ -1,0 +1,35 @@
+schema: stay-tips-consumer-contract/v1
+provider: apify
+status: implemented
+base_path: /apify/v2
+authentication:
+  accepted:
+    - "Authorization: Bearer <token>"
+    - "query: token=<token>"
+sources:
+  consumer_code:
+    - ../api/integrations/apify/apify_client.py
+    - ../api/integrations/apify/booking_scraper.py
+operations:
+  - id: start_actor
+    method: POST
+    path: /acts/{actor_id}/runs
+    request_content_type: application/json
+    success_status: 201
+    response_required: [data.id, data.status, data.defaultDatasetId]
+    state: "creates a READY run and a run-scoped dataset"
+    verified: true
+  - id: get_run
+    method: GET
+    path: /actor-runs/{run_id}
+    success_status: 200
+    response_required: [data.id, data.status, data.defaultDatasetId]
+    state: "READY -> RUNNING -> SUCCEEDED or FAILED"
+    verified: true
+  - id: get_dataset
+    method: GET
+    path: /datasets/{dataset_id}/items
+    query: [format, limit]
+    success_status: 200
+    response_shape: array
+    verified: true

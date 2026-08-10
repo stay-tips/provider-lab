@@ -1,0 +1,15 @@
+schema: stay-tips-consumer-contract/v1
+provider: istat
+status: implemented
+base_path: /istat
+authentication: none
+sources:
+  architecture_spec:
+    - ../stay-platform/docs/architecture/provider-lab/SPEC.md
+operations:
+  - id: download_comuni
+    method: GET
+    path: /comuni.csv
+    response_content_type: text/csv
+    columns: [codice_istat, denominazione, provincia, sigla_provincia, regione]
+    state: rows are managed through the Provider Lab dataset API

@@ -1,0 +1,234 @@
+import asyncio
+import copy
+import random
+from collections import defaultdict
+from typing import Any
+
+from provider_lab.core.clock import DeterministicClock
+from provider_lab.models import ApifyRun, CallbackRecord, FaultRule, TrafficEntry
+
+
+class InMemoryStateStore:
+    """Mutable runtime state with one lock and deterministic reset semantics."""
+
+    def __init__(self, *, seed: int, initial_time: str) -> None:
+        self.seed = seed
+        self.clock = DeterministicClock(initial_time)
+        self.lock = asyncio.Lock()
+        self.random = random.Random(seed)
+        self.id_counters: dict[str, int] = defaultdict(int)
+        self.apify_runs: dict[str, ApifyRun] = {}
+        self.datasets: dict[str, dict[str, list[dict[str, Any]]]] = {}
+        self.resources: dict[str, dict[str, Any]] = {}
+        self.faults: dict[str, FaultRule] = {}
+        self.traffic: list[TrafficEntry] = []
+        self.callbacks: dict[str, CallbackRecord] = {}
+        self.reset_unlocked()
+
+    def next_id(self, namespace: str) -> str:
+        self.id_counters[namespace] += 1
+        return f"{namespace}-{self.id_counters[namespace]:06d}"
+
+    def reset_unlocked(self) -> None:
+        self.clock.reset()
+        self.random.seed(self.seed)
+        self.id_counters.clear()
+        self.apify_runs.clear()
+        self.datasets = {"apify": copy.deepcopy(self._default_apify_dataset())}
+        self.resources = self._default_resources()
+        self.faults.clear()
+        self.traffic.clear()
+        self.callbacks.clear()
+
+    async def reset(self) -> None:
+        async with self.lock:
+            self.reset_unlocked()
+
+    async def reset_provider(self, provider: str) -> None:
+        async with self.lock:
+            if provider == "apify":
+                self.apify_runs.clear()
+                self.datasets[provider] = copy.deepcopy(self._default_apify_dataset())
+            else:
+                self.resources[provider] = self._default_resources()[provider]
+            self.faults = {
+                key: rule for key, rule in self.faults.items() if rule.provider != provider
+            }
+            self.traffic = [entry for entry in self.traffic if entry.provider != provider]
+            self.callbacks = {
+                key: callback
+                for key, callback in self.callbacks.items()
+                if callback.provider != provider
+            }
+
+    @staticmethod
+    def _default_apify_dataset() -> dict[str, list[dict[str, Any]]]:
+        return {
+            "google_places": [
+                {
+                    "id": "place-001",
+                    "placeId": "synthetic-place-001",
+                    "title": "Synthetic Trattoria Roma",
+                    "location": {"lat": 41.8902, "lng": 12.4922},
+                    "address": "Via Test 1, Roma",
+                    "totalScore": 4.8,
+                    "reviewsCount": 128,
+                    "categoryName": "Italian restaurant",
+                    "imageUrls": [],
+                },
+                {
+                    "id": "place-002",
+                    "placeId": "synthetic-place-002",
+                    "title": "Synthetic Museum Roma",
+                    "location": {"lat": 41.8986, "lng": 12.4768},
+                    "address": "Piazza Test 2, Roma",
+                    "totalScore": 4.6,
+                    "reviewsCount": 64,
+                    "categoryName": "Museum",
+                    "imageUrls": [],
+                },
+            ],
+            "booking_search": [
+                {
+                    "id": "booking-result-001",
+                    "name": "Synthetic Hotel Roma",
+                    "rating": 9.1,
+                    "stars": 4,
+                    "reviews": 320,
+                    "address": "Via Test 10, Roma",
+                    "url": "https://example.invalid/synthetic-hotel-roma",
+                    "currency": "EUR",
+                    "price": 180,
+                    "roomType": "Double room",
+                }
+            ],
+            "airbnb_listing": [
+                {
+                    "id": "airbnb-listing-001",
+                    "name": "Synthetic Apartment Roma",
+                    "description": "Synthetic listing for deterministic tests.",
+                    "address": "Via Test 20",
+                    "city": "Roma",
+                    "bedrooms": 2,
+                    "personCapacity": 4,
+                    "amenities": [{"name": "Wi-Fi"}, {"name": "Kitchen"}],
+                    "photos": [],
+                }
+            ],
+            "booking_listing": [
+                {
+                    "id": "booking-listing-001",
+                    "name": "Synthetic Guest House",
+                    "description": "Synthetic listing for deterministic tests.",
+                    "address": "Via Test 30",
+                    "city": "Roma",
+                    "bedrooms": 1,
+                    "maxPersons": 2,
+                    "facilities": ["Wi-Fi", "Air conditioning"],
+                    "images": [],
+                }
+            ],
+        }
+
+    @staticmethod
+    def _default_resources() -> dict[str, dict[str, Any]]:
+        return {
+            "channex": {
+                "properties": {},
+                "room_types": {},
+                "rate_plans": {},
+                "taxes": {},
+                "tax_sets": {},
+                "restrictions": [],
+                "availability": [],
+                "hotel_policies": {},
+                "cancellation_policies": {},
+                "property_facilities": {
+                    "facility-wifi": {"id": "facility-wifi", "title": "Wi-Fi"},
+                    "facility-parking": {"id": "facility-parking", "title": "Parking"},
+                },
+                "groups": {},
+                "message_threads": {},
+                "booking_revisions": {},
+            },
+            "openapi-sdi": {
+                "business_registry_configurations": {},
+                "api_configurations": {},
+                "invoices": {},
+                "notifications": {},
+                "tokens": {},
+            },
+            "turismo5": {"submissions": {}},
+            "stripe": {
+                "customers": {},
+                "setup_intents": {},
+                "payment_intents": {},
+                "transfers": {},
+                "idempotency": {},
+            },
+            "alloggiatiweb": {
+                "tokens": {},
+                "submissions": {},
+                "apartments": {},
+                "receipts": {},
+            },
+            "openapi-esignature": {
+                "sessions": {},
+                "documents": {},
+            },
+            "airroi": {
+                "markets": {
+                    "rome": {
+                        "id": "rome",
+                        "country": "Italy",
+                        "region": "Lazio",
+                        "locality": "Rome",
+                        "district": "Municipio Roma I",
+                        "native_currency": "EUR",
+                    }
+                },
+                "listings": {
+                    "airroi-listing-001": {
+                        "id": "airroi-listing-001",
+                        "name": "Synthetic Apartment Roma",
+                        "latitude": 41.8992,
+                        "longitude": 12.4731,
+                        "bedrooms": 2,
+                        "bathrooms": 1,
+                        "accommodates": 4,
+                        "average_daily_rate": 178.0,
+                        "occupancy": 0.72,
+                        "revenue": 46785.6,
+                    }
+                },
+                "requests": [],
+            },
+            "istat": {
+                "comuni": {
+                    "058091": {
+                        "id": "058091",
+                        "codice_istat": "058091",
+                        "denominazione": "Roma",
+                        "provincia": "Roma",
+                        "sigla_provincia": "RM",
+                        "regione": "Lazio",
+                    },
+                    "015146": {
+                        "id": "015146",
+                        "codice_istat": "015146",
+                        "denominazione": "Milano",
+                        "provincia": "Milano",
+                        "sigla_provincia": "MI",
+                        "regione": "Lombardia",
+                    },
+                    "048017": {
+                        "id": "048017",
+                        "codice_istat": "048017",
+                        "denominazione": "Firenze",
+                        "provincia": "Firenze",
+                        "sigla_provincia": "FI",
+                        "regione": "Toscana",
+                    },
+                }
+            },
+        }

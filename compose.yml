@@ -1,0 +1,12 @@
+services:
+  provider-lab:
+    build: .
+    ports:
+      - "127.0.0.1:9090:9090"
+      - "127.0.0.1:9091:9091"
+    healthcheck:
+      test: ["CMD", "/app/.venv/bin/python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:9091/api/health')"]
+      interval: 2s
+      timeout: 2s
+      retries: 20
+

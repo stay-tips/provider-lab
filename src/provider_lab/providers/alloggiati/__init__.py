@@ -1,0 +1,1 @@
+"""AlloggiatiWeb provider adapter."""

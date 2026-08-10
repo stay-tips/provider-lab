@@ -1,0 +1,27 @@
+schema: stay-tips-consumer-contract/v1
+provider: openapi-esignature
+status: implemented
+base_path: /esignature
+authentication:
+  header: "Authorization: Bearer <OPENAPI_ESIGNATURE_TOKEN>"
+sources:
+  consumer_code:
+    - ../api/integrations/esignature/client.py
+operations:
+  - id: create_session
+    method: POST
+    path: /EU-SES
+    request_required: [inputDocuments, signers]
+    response_required: [data.id, data.signers]
+    state: PENDING
+  - id: get_session_status
+    method: GET
+    path: "/signatures/{session_id}/detail"
+    response_required: [status, signedDocumentUrl]
+    state: PENDING -> DONE
+  - id: download_signed_document
+    method: GET
+    path: "/documents/{session_id}/signed"
+    response_content_type: application/pdf
+callbacks:
+  payload: { event: DONE, id: session_id, status: DONE }

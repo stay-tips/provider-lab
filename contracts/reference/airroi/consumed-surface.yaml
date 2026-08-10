@@ -1,0 +1,30 @@
+schema: stay-tips-consumer-contract/v1
+provider: airroi
+status: implemented
+base_path: /airroi/v1
+authentication:
+  header: "X-API-KEY: <AIRROI_API_KEY>"
+sources:
+  consumer_code:
+    - ../api/revenue/airroi_client.py
+operations:
+  - { id: estimate_revenue, method: POST, path: /calculator/estimate }
+  - { id: lookup_market, method: GET, path: /markets/lookup, query: [lat, lng] }
+  - { id: search_markets, method: GET, path: /markets/search, query: [query] }
+  - { id: market_summary, method: POST, path: /markets/summary }
+  - { id: market_metrics_all, method: POST, path: /markets/metrics/all }
+  - { id: market_occupancy, method: POST, path: /markets/metrics/occupancy }
+  - { id: market_adr, method: POST, path: /markets/metrics/average-daily-rate }
+  - { id: market_revpar, method: POST, path: /markets/metrics/revpar }
+  - { id: market_revenue, method: POST, path: /markets/metrics/revenue }
+  - { id: market_lead_time, method: POST, path: /markets/metrics/booking-lead-time }
+  - { id: market_length_of_stay, method: POST, path: /markets/metrics/length-of-stay }
+  - { id: market_active_listings, method: POST, path: /markets/metrics/active-listings }
+  - { id: market_future_pacing, method: POST, path: /markets/metrics/future/pacing }
+  - { id: get_listing, method: GET, path: /listings, query: [id, currency] }
+  - { id: find_comparables, method: GET, path: /listings/comparables }
+  - { id: batch_listings, method: POST, path: /listings/batch }
+  - { id: search_listings_by_market, method: POST, path: /listings/search/market }
+  - { id: search_listings_by_radius, method: POST, path: /listings/search/radius }
+  - { id: listing_metrics, method: GET, path: /listings/metrics/all }
+  - { id: listing_future_rates, method: GET, path: /listings/future/rates }

@@ -1,0 +1,1 @@
+"""AirROI provider adapter."""

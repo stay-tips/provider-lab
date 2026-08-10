@@ -1,0 +1,29 @@
+schema: stay-tips-consumer-contract/v1
+provider: openapi-sdi
+status: implemented
+base_path: /sdi
+authentication:
+  api: "Authorization: Bearer <token>"
+  oauth: "Authorization: Basic base64(email:api_key)"
+sources:
+  consumer_code:
+    - ../api/integrations/sdi/__init__.py
+    - ../api/integrations/sdi/platform.py
+    - ../api/integrations/sdi/oauth_client.py
+operations:
+  - { id: create_token, method: POST, path: /oauth/token, content_type: application/json }
+  - { id: get_credit, method: GET, path: /oauth/credit }
+  - { id: get_monthly_counters, method: GET, path: "/oauth/counters/month/{month}" }
+  - { id: activate_business, method: POST, path: /business_registry_configurations }
+  - { id: activation_status, method: GET, path: "/business_registry_configurations/{fiscal_id}" }
+  - { id: deactivate_business, method: DELETE, path: "/business_registry_configurations/{fiscal_id}" }
+  - { id: configure_callbacks, method: POST, path: /api_configurations }
+  - { id: submit_invoice, method: POST, path: /invoices, content_type: application/xml }
+  - { id: submit_signed_invoice, method: POST, path: /invoices_signature, content_type: application/xml }
+  - { id: submit_stored_invoice, method: POST, path: /invoices_legal_storage, content_type: application/xml }
+  - { id: submit_signed_stored_invoice, method: POST, path: /invoices_signature_legal_storage, content_type: application/xml }
+  - { id: invoice_status, method: GET, path: /invoices, query: [uuid] }
+  - { id: invoice_notifications, method: GET, path: "/invoices_notifications/{uuid}" }
+callbacks:
+  events: [customer-invoice, customer-notification]
+  target: Stay.Tips /webhooks/sdi

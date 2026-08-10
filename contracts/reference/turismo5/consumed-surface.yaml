@@ -1,0 +1,34 @@
+schema: stay-tips-consumer-contract/v1
+provider: turismo5-ross1000
+status: implemented
+base_path: /turismo5/service
+authentication:
+  header: "Authorization: Basic base64(username:password)"
+sources:
+  consumer_code:
+    - ../api/integrations/ros1000_client.py
+    - ../api/integrations/compliance/turismo5/submission_service.py
+  official_endpoint_registry:
+    - ../api/integrations/compliance/turismo5/endpoints.py
+protocol:
+  wsdl:
+    method: GET
+    path: /turismo5/service?wsdl
+  soap:
+    version: "1.1"
+    method: POST
+    path: /turismo5/service
+    content_type: "text/xml; charset=utf-8"
+    soap_action: '""'
+operations:
+  - id: inviaMovimentazione
+    namespace: http://checkin.ws.service.turismo5.gies.it/
+    request_root: inviaMovimentazione
+    request_required:
+      - movimentazione.codice
+      - movimentazione.prodotto
+      - movimentazione.movimento.data
+      - movimentazione.movimento.struttura
+    request_collections: [arrivi, partenze, prenotazioni, rettifiche]
+    response_root: inviaMovimentazioneResponse
+    semantic_result: "HTTP 200 is not sufficient; successo=false, errore or SOAP Fault means rejection"

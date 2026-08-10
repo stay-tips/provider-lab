@@ -1,0 +1,30 @@
+schema: stay-tips-consumer-contract/v1
+provider: alloggiatiweb
+status: implemented
+base_path: /alloggiati/service.asmx
+sources:
+  consumer_code:
+    - ../api/integrations/compliance/alloggiati/client.py
+  wsdl:
+    - ../api/integrations/compliance/alloggiati/wsdl/service.wsdl
+protocol:
+  versions: [SOAP 1.1, SOAP 1.2]
+  namespace: AlloggiatiService
+  wsdl_path: /alloggiati/service.asmx?wsdl
+authentication:
+  operation: GenerateToken
+  credentials: [Utente, Password, WsKey]
+  subsequent_fields: [Utente, token]
+operations:
+  - { id: generate_token, soap_action: AlloggiatiService/GenerateToken }
+  - { id: authentication_test, soap_action: AlloggiatiService/Authentication_Test }
+  - { id: test_records, soap_action: AlloggiatiService/Test }
+  - { id: test_apartment_records, soap_action: AlloggiatiService/GestioneAppartamenti_Test }
+  - { id: test_apartment_file, soap_action: AlloggiatiService/GestioneAppartamenti_FileUnico_Test }
+  - { id: send_records, soap_action: AlloggiatiService/Send }
+  - { id: send_apartment_records, soap_action: AlloggiatiService/GestioneAppartamenti_Send }
+  - { id: send_apartment_file, soap_action: AlloggiatiService/GestioneAppartamenti_FileUnico_Send }
+  - { id: download_table, soap_action: AlloggiatiService/Tabella }
+  - { id: get_receipt, soap_action: AlloggiatiService/Ricevuta }
+  - { id: register_apartment, soap_action: AlloggiatiService/GestioneAppartamenti_AggiungiAppartamento }
+  - { id: disable_apartment, soap_action: AlloggiatiService/GestioneAppartamenti_DisabilitaAppartamento }

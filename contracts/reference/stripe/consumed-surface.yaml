@@ -1,0 +1,33 @@
+schema: stay-tips-consumer-contract/v1
+provider: stripe
+status: implemented
+base_path: /stripe/v1
+authentication:
+  header: "Authorization: Bearer <STRIPE_PRIVATE_KEY>"
+request_content_type: application/x-www-form-urlencoded
+sources:
+  consumer_code:
+    - ../api/payments/setup_intent_service.py
+    - ../api/payments/payment_router.py
+    - ../api/payments/endpoints.py
+    - ../api/payments/schedule_job.py
+    - ../api/payments/payout_stripe_connect.py
+operations:
+  - { id: create_customer, sdk: Customer.create, method: POST, path: /customers }
+  - { id: create_setup_intent, sdk: SetupIntent.create, method: POST, path: /setup_intents }
+  - { id: create_payment_intent, sdk: PaymentIntent.create, method: POST, path: /payment_intents }
+  - { id: retrieve_payment_intent, sdk: PaymentIntent.retrieve, method: GET, path: "/payment_intents/{intent_id}" }
+  - { id: capture_payment_intent, sdk: PaymentIntent.capture, method: POST, path: "/payment_intents/{intent_id}/capture" }
+  - { id: cancel_payment_intent, sdk: PaymentIntent.cancel, method: POST, path: "/payment_intents/{intent_id}/cancel" }
+  - { id: create_transfer, sdk: Transfer.create, method: POST, path: /transfers }
+webhooks:
+  signature_header: Stripe-Signature
+  algorithm: "HMAC-SHA256 over timestamp.payload"
+  consumed_events:
+    - payment_intent.succeeded
+    - payment_intent.payment_failed
+    - payment_intent.canceled
+    - charge.refunded
+    - transfer.created
+    - transfer.paid
+    - transfer.failed

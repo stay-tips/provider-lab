@@ -1,0 +1,26 @@
+schema: stay-tips-consumer-contract/v1
+provider: ciaobooking
+status: implemented-consumer-contract
+base_path: /ciaobooking/v1
+sources:
+  official_documentation_portal: https://channel-docs.ciaobooking.com/docs/
+  consumer_code:
+    - ../api/integrations/ciaobooking/client.py
+    - ../api/integrations/ciaobooking/adapter.py
+authentication:
+  api: "Authorization: Bearer <CIAOBOOKING_API_KEY>"
+notes:
+  - The adjacent client implements all paths below.
+  - These paths are the isolated Stay.Tips consumer contract; vendor compatibility still requires
+    mapping against the official documentation portal and provisioned credentials.
+operations:
+  - { id: health_check, method: GET, path: /ping }
+  - { id: create_property, method: POST, path: /properties }
+  - { id: update_property, method: PUT, path: "/properties/{id}" }
+  - { id: create_room_type, method: POST, path: /room-types }
+  - { id: update_room_type, method: PUT, path: "/room-types/{id}" }
+  - { id: create_rate_plan, method: POST, path: /rate-plans }
+  - { id: update_rate_plan, method: PUT, path: "/rate-plans/{id}" }
+  - { id: push_availability, method: POST, path: /availability }
+  - { id: push_restrictions, method: POST, path: /restrictions }
+  - { id: get_availability, method: GET, path: "/availability/{room_id}" }

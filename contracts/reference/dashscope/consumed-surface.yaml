@@ -1,0 +1,15 @@
+schema: stay-tips-consumer-contract/v1
+provider: dashscope
+status: implemented
+base_path: /dashscope/v1
+sources:
+  consumer_code:
+    - ../api/integrations/alibaba_client.py
+authentication:
+  api: "Authorization: Bearer <DASHSCOPE_API_KEY>"
+operations:
+  - { id: create_chat_completion, method: POST, path: /chat/completions }
+features:
+  - OpenAI-compatible text completion
+  - function tool calls
+  - token usage

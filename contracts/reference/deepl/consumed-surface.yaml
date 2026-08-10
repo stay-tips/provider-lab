@@ -1,0 +1,11 @@
+schema: stay-tips-consumer-contract/v1
+provider: deepl
+status: implemented
+base_path: /deepl/v2
+sources:
+  consumer_code:
+    - ../api/messaging/enrichers.py
+authentication:
+  api: "Authorization: DeepL-Auth-Key <DEEPL_API_KEY>"
+operations:
+  - { id: translate_text, method: POST, path: /translate }

@@ -1,0 +1,17 @@
+schema: stay-tips-consumer-contract/v1
+provider: paypal
+status: implemented
+base_path: /paypal
+sources:
+  consumer_code:
+    - ../api/payments/payment_router.py
+    - ../api/payments/payment_webhooks.py
+authentication:
+  oauth: "Basic client_id:secret"
+  api: "Authorization: Bearer <access_token>"
+operations:
+  - { id: create_access_token, method: POST, path: /v1/oauth2/token }
+  - { id: create_order, method: POST, path: /v2/checkout/orders }
+  - { id: get_order, method: GET, path: "/v2/checkout/orders/{order_id}" }
+  - { id: capture_order, method: POST, path: "/v2/checkout/orders/{order_id}/capture" }
+  - { id: verify_webhook_signature, method: POST, path: /v1/notifications/verify-webhook-signature }

@@ -1,0 +1,13 @@
+schema: stay-tips-consumer-contract/v1
+provider: external-crm
+status: implemented-dynamic-sink
+base_path: /callbacks/external-crm
+authentication:
+  api: "Consumer-defined HMAC signature header; captured without verification"
+operations:
+  - id: deliver_event
+    method: POST
+    path: "/{fixture_id}/{consumer_path}"
+notes:
+  - Consumers select the complete callback URL from fixtures or configuration.
+  - This sink does not replace dynamic CRM URLs with a global application base URL.

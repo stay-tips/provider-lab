@@ -1,0 +1,19 @@
+schema: stay-tips-consumer-contract/v1
+provider: camino
+status: implemented
+base_path: /camino/api/v1
+sources:
+  consumer_code:
+    - ../api/integrations/camino_bridge.py
+authentication:
+  api: "X-API-Key: <CAMINO_PLUGIN_API_KEY>"
+operations:
+  - { id: mint_booking, method: POST, path: /mint-booking }
+  - { id: mint_proof_of_stay, method: POST, path: /mint-proof-of-stay }
+  - { id: mint_review, method: POST, path: /mint-review }
+  - { id: mint_batch, method: POST, path: /mint-batch }
+  - { id: mint_achievement, method: POST, path: /mint-achievement }
+  - { id: watch_transaction, method: POST, path: /watch-tx }
+  - { id: get_wallet_nonce, method: GET, path: /wallet-auth/nonce }
+  - { id: verify_wallet_signature, method: POST, path: /wallet-auth/verify }
+  - { id: get_wallet_status, method: GET, path: /wallet-status }

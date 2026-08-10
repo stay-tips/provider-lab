@@ -14,9 +14,26 @@ def test_health_and_openapi_are_independent(clients):
         "openapi-esignature",
         "airroi",
         "istat",
+        "paypal",
+        "klarna",
+        "heylight",
+        "monerium",
+        "mollie",
+        "ciaobooking",
+        "twilio",
+        "meta-whatsapp",
+        "slack",
+        "anthropic",
+        "dashscope",
+        "deepl",
+        "github",
+        "pinata",
+        "backblaze-b2",
+        "camino",
+        "external-crm",
     ]
     providers = management.get("/api/providers").json()
-    assert len(providers) == 9
+    assert len(providers) == 26
     assert all(provider["readiness"] == "ready" for provider in providers)
 
     schema = management.get("/api/openapi.json").json()

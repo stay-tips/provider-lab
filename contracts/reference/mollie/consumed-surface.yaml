@@ -1,0 +1,13 @@
+schema: stay-tips-consumer-contract/v1
+provider: mollie
+status: implemented
+base_path: /mollie/v2
+sources:
+  consumer_code:
+    - ../api/payments/payout_mollie.py
+authentication:
+  header: "Authorization: Bearer <mollie_api_key>"
+operations:
+  - { id: create_payment, method: POST, path: /payments }
+  - { id: get_payment, method: GET, path: "/payments/{payment_id}" }
+verification: "Mollie webhooks are verified by re-fetching the payment"

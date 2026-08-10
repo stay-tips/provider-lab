@@ -1,0 +1,12 @@
+schema: stay-tips-consumer-contract/v1
+provider: pinata
+status: implemented
+base_path: /pinata
+sources:
+  consumer_code:
+    - ../api/badges/ipfs_client.py
+authentication:
+  api: "pinata_api_key and pinata_secret_api_key headers"
+operations:
+  - { id: pin_file, method: POST, path: /pinning/pinFileToIPFS }
+  - { id: pin_json, method: POST, path: /pinning/pinJSONToIPFS }

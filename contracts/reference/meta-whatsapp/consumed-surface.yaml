@@ -1,0 +1,14 @@
+schema: stay-tips-consumer-contract/v1
+provider: meta-whatsapp
+status: implemented
+base_path: /whatsapp/v21.0
+sources:
+  consumer_code:
+    - ../api/integrations/whatsapp/meta_client.py
+authentication:
+  api: "Authorization: Bearer <WHATSAPP_ACCESS_TOKEN>"
+operations:
+  - { id: send_message, method: POST, path: "/{phone_number_id}/messages" }
+payload_variants:
+  - text
+  - template

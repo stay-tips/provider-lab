@@ -1,0 +1,12 @@
+schema: stay-tips-consumer-contract/v1
+provider: twilio
+status: implemented
+base_path: /twilio/2010-04-01
+sources:
+  consumer_code:
+    - ../api/integrations/sms/twilio_client.py
+authentication:
+  api: "HTTP Basic: account SID and auth token"
+operations:
+  - { id: send_message, method: POST, path: "/Accounts/{account_sid}/Messages.json" }
+  - { id: get_message, method: GET, path: "/Accounts/{account_sid}/Messages/{sid}.json" }

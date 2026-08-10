@@ -1,0 +1,14 @@
+schema: stay-tips-consumer-contract/v1
+provider: backblaze-b2
+status: implemented
+base_path: /b2
+sources:
+  consumer_code:
+    - ../api/storage/b2_client.py
+    - ../api/integrations/b2/client.py
+authentication:
+  api: "AWS Signature Version 4 header or presigned query"
+operations:
+  - { id: put_object, method: PUT, path: "/{bucket}/{key}" }
+  - { id: get_object, method: GET, path: "/{bucket}/{key}" }
+  - { id: delete_object, method: DELETE, path: "/{bucket}/{key}" }

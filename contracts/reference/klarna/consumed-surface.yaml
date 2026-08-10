@@ -1,0 +1,17 @@
+schema: stay-tips-consumer-contract/v1
+provider: klarna
+status: implemented
+base_path: /klarna
+sources:
+  consumer_code:
+    - ../api/payments/payment_router.py
+    - ../api/payments/endpoints.py
+    - ../api/payments/schedule_job.py
+    - ../api/payments/payment_webhooks.py
+authentication:
+  header: "Authorization: Basic base64(api_key:api_secret)"
+operations:
+  - { id: create_session, method: POST, path: /payments/v1/sessions }
+  - { id: get_session, method: GET, path: "/payments/v1/sessions/{session_id}" }
+  - { id: create_order, method: POST, path: "/payments/v1/authorizations/{token}/order" }
+  - { id: capture_order, method: POST, path: "/ordermanagement/v1/orders/{order_id}/captures" }

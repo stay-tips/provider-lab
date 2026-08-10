@@ -1,0 +1,16 @@
+schema: stay-tips-consumer-contract/v1
+provider: anthropic
+status: implemented
+base_path: /anthropic/v1
+sources:
+  consumer_code:
+    - ../api/integrations/anthropic_client.py
+authentication:
+  api: "x-api-key: <ANTHROPIC_API_KEY>"
+operations:
+  - { id: create_message, method: POST, path: /messages }
+features:
+  - text content
+  - tool use
+  - token usage
+  - prompt-cache usage fields

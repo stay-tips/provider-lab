@@ -1,0 +1,13 @@
+schema: stay-tips-consumer-contract/v1
+provider: monerium
+status: implemented
+base_path: /monerium
+sources:
+  consumer_code:
+    - ../api/payments/payment_router.py
+    - ../api/payments/schedule_job.py
+authentication:
+  header: "Authorization: Bearer <MONERIUM_API_TOKEN>"
+operations:
+  - { id: create_order, method: POST, path: /orders, kinds: [transfer, redeem] }
+  - { id: get_order, method: GET, path: "/orders/{order_id}" }

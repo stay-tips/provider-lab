@@ -27,17 +27,19 @@ docker compose up --build -d
 docker compose ps
 ```
 
-Once the healthcheck reports `healthy`, the two surfaces are available at:
+Once the healthcheck reports `healthy`, the services and HTTP surfaces are available at:
 
 - Management UI: <http://127.0.0.1:9091/>
 - Control API: <http://127.0.0.1:9091/api/docs>
 - Provider gateway: <http://127.0.0.1:9090/>
+- Mailpit inbox: <http://127.0.0.1:8025/>
 
 Verify readiness from the command line:
 
 ```bash
 curl --fail http://127.0.0.1:9090/health
 curl --fail http://127.0.0.1:9091/api/health
+curl --fail http://127.0.0.1:8025/api/v1/info
 ```
 
 Inspect logs or stop and remove the container with:
@@ -63,11 +65,28 @@ the container is recreated.
 | OpenAPI e-signature | Implemented | HTTP JSON/PDF | `/esignature` | 3 |
 | AirROI | Implemented | HTTP JSON | `/airroi/v1` | 20 |
 | ISTAT Comuni | Implemented | CSV over HTTP | `/istat/comuni.csv` | 1 |
+| PayPal | Implemented | HTTP JSON + OAuth | `/paypal` | 5 |
+| Klarna | Implemented | HTTP JSON + Basic auth | `/klarna` | 4 |
+| Heylight | Implemented | HTTP JSON | `/heylight` | 2 |
+| Monerium | Implemented | HTTP JSON | `/monerium` | 2 |
+| Mollie | Implemented | HTTP JSON | `/mollie/v2` | 2 |
+| CiaoBooking | Implemented consumer contract | HTTP JSON + webhook | `/ciaobooking/v1` | 10 |
+| Twilio | Implemented | HTTP form + Basic auth | `/twilio/2010-04-01` | 2 |
+| Meta WhatsApp | Implemented | Graph HTTP JSON | `/whatsapp/v21.0` | 1 |
+| Slack | Implemented | HTTP JSON webhook | `/slack/webhook` | 1 |
+| Anthropic | Implemented | HTTP JSON | `/anthropic/v1` | 1 |
+| Alibaba DashScope | Implemented | OpenAI-compatible HTTP JSON | `/dashscope/v1` | 1 |
+| DeepL | Implemented | HTTP form/JSON | `/deepl/v2` | 1 |
+| GitHub | Implemented | HTTP JSON/raw content | `/github/api`, `/github/raw` | 5 |
+| Pinata | Implemented | HTTP multipart/JSON | `/pinata` | 2 |
+| Backblaze B2 | Implemented | S3-compatible HTTP | `/b2` | 3 |
+| Camino Plugin | Implemented | HTTP JSON | `/camino/api/v1` | 10 |
+| SMTP / Mailpit | Companion service | SMTP | `127.0.0.1:1025` | — |
+| External CRM | Implemented dynamic sink | HTTP webhook + HMAC | `/callbacks/external-crm/{fixture}` | 1 |
 
 `Implemented` means that Provider Lab exposes the provider-compatible surface consumed by
-Stay.Tips, with deterministic state, traffic capture and fault injection. It does not necessarily
-mean that the adjacent Stay.Tips API already honors the corresponding local URL override; those
-routing prerequisites are documented below.
+Stay.Tips, with deterministic state, traffic capture and fault injection. The adjacent Stay.Tips
+API honors the local URL overrides listed below while retaining production provider defaults.
 
 ## Local development
 
@@ -98,6 +117,24 @@ ALLOGGIATI_SERVICE_URL=http://127.0.0.1:9090/alloggiati/service.asmx
 OPENAPI_ESIGNATURE_API_URL=http://127.0.0.1:9090/esignature
 AIRROI_BASE_URL=http://127.0.0.1:9090/airroi/v1
 ISTAT_COMUNI_URL=http://127.0.0.1:9090/istat/comuni.csv
+PAYPAL_API_URL=http://127.0.0.1:9090/paypal
+KLARNA_API_URL=http://127.0.0.1:9090/klarna
+HEYLIGHT_API_URL=http://127.0.0.1:9090/heylight
+MONERIUM_API_URL=http://127.0.0.1:9090/monerium
+CIAOBOOKING_BASE_URL=http://127.0.0.1:9090/ciaobooking/v1
+TWILIO_API_BASE=http://127.0.0.1:9090/twilio
+WHATSAPP_API_BASE=http://127.0.0.1:9090/whatsapp/v21.0
+SLACK_WEBHOOK_URL=http://127.0.0.1:9090/slack/webhook/services/local/stay-tips/synthetic
+ANTHROPIC_BASE_URL=http://127.0.0.1:9090/anthropic
+DASHSCOPE_BASE_URL=http://127.0.0.1:9090/dashscope/v1
+DEEPL_SERVER_URL=http://127.0.0.1:9090/deepl
+GITHUB_API_URL=http://127.0.0.1:9090/github/api
+GITHUB_RAW_URL=http://127.0.0.1:9090/github/raw
+PINATA_API_BASE=http://127.0.0.1:9090/pinata
+B2_ENDPOINT=http://127.0.0.1:9090/b2
+CAMINO_PLUGIN_URL=http://127.0.0.1:9090/camino
+SMTP_SERVER=127.0.0.1
+SMTP_PORT=1025
 ```
 
 ## Exercise the Apify path
@@ -125,13 +162,17 @@ Provider-only consumer contracts live in `contracts/reference/`, separated from 
 and fixtures. `contracts/control-api.openapi.json` remains outside that folder because it is the
 generated contract of Provider Lab's own management API.
 
-## Stay.Tips API prerequisite
+## Stay.Tips API routing
 
-The adjacent API still has three routing prerequisites before a full application E2E can use every
-Lab surface: Apify declares its URL as a module constant; AlloggiatiWeb loads a vendored WSDL whose
-`soap:address` points to production; OpenAPI e-signature selects between two hardcoded vendor URLs.
-Those clients must honor `APIFY_BASE_URL`, `ALLOGGIATI_SERVICE_URL` and
-`OPENAPI_ESIGNATURE_API_URL`, respectively, while retaining their current production defaults.
-AirROI already accepts `AIRROI_BASE_URL`. The current adjacent API has no outbound municipalities
-loader using `ISTAT_COMUNI_URL` yet; the Lab feed is ready for that consumer. No fake mode or
-alternate client is required.
+The adjacent API clients honor the URL variables shown above and keep their production defaults
+when an override is absent. The current API has no outbound municipalities loader using
+`ISTAT_COMUNI_URL`; that Lab endpoint is available for the future import workflow.
+
+CiaoBooking is explicitly marked as a consumer contract: its deterministic surface follows the
+operations used by the Stay.Tips adapter. The vendor publishes an official documentation portal,
+but no versioned vendor OpenAPI contract is bundled here; vendor compatibility therefore remains
+a separate credentialed mapping step.
+
+SMTP is delegated to the Mailpit companion container. External CRM webhooks remain
+fixture-selected dynamic URLs; the Lab exposes a catch-all sink for those fixtures without adding
+a fixed application-side provider base.

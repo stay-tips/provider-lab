@@ -231,4 +231,41 @@ class InMemoryStateStore:
                     },
                 }
             },
+            "paypal": {"tokens": {}, "orders": {}},
+            "klarna": {"sessions": {}, "orders": {}, "captures": {}},
+            "heylight": {"tokens": {}, "payment_links": {}},
+            "monerium": {"orders": {}},
+            "mollie": {"payments": {}},
+            "ciaobooking": {
+                "properties": {},
+                "room_types": {},
+                "rate_plans": {},
+                "availability": [],
+                "restrictions": [],
+            },
+            "twilio": {"messages": {}},
+            "meta-whatsapp": {"messages": {}},
+            "slack": {"deliveries": {}},
+            "anthropic": {"messages": {}},
+            "dashscope": {"completions": {}},
+            "deepl": {"translations": {}},
+            "github": {
+                "commits": {
+                    "synthetic-sha-001": {
+                        "sha": "synthetic-sha-001",
+                        "commit": {"message": "Synthetic knowledge-base update"},
+                        "files": [{"filename": "guides/welcome.md", "status": "modified"}],
+                    }
+                },
+                "raw": {
+                    "stay-tips/knowledge-base/main/guides/welcome.md": (
+                        "# Synthetic welcome guide\n\nProvider Lab deterministic content.\n"
+                    )
+                },
+                "dispatches": {},
+            },
+            "pinata": {"pins": {}},
+            "backblaze-b2": {"objects": {}},
+            "camino": {"mints": {}, "transactions": {}, "nonces": {}, "wallets": {}},
+            "external-crm": {"deliveries": {}},
         }

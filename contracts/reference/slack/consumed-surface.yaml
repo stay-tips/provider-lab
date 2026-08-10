@@ -1,0 +1,12 @@
+schema: stay-tips-consumer-contract/v1
+provider: slack
+status: implemented
+base_path: /slack/webhook
+sources:
+  consumer_code:
+    - ../api/integrations/notifications/__init__.py
+    - ../api/integrations/workflow/slack_notifier.py
+authentication:
+  api: "Secret embedded in webhook URL path"
+operations:
+  - { id: send_webhook, method: POST, path: "/services/{workspace}/{channel}/{secret}" }

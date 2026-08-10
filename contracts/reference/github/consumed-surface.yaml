@@ -1,0 +1,16 @@
+schema: stay-tips-consumer-contract/v1
+provider: github
+status: implemented
+base_paths: [/github/api, /github/raw]
+sources:
+  consumer_code:
+    - ../api/knowledge/github_kb_sync.py
+    - ../api/integrations/site_webhook.py
+authentication:
+  api: "Authorization: token <GITHUB_TOKEN>"
+operations:
+  - { id: list_commits, method: GET, path: "/repos/{owner}/{repo}/commits" }
+  - { id: get_commit, method: GET, path: "/repos/{owner}/{repo}/commits/{sha}" }
+  - { id: search_code, method: GET, path: "/search/code?q={query}+repo:{owner}/{repo}" }
+  - { id: dispatch_repository_event, method: POST, path: "/repos/{owner}/{repo}/dispatches" }
+  - { id: get_raw_content, method: GET, path: "/{owner}/{repo}/{ref}/{path}" }

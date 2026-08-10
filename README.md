@@ -1,8 +1,17 @@
 # Stay.Tips Provider Lab
 
 Local, deterministic simulator for external providers used by Stay.Tips. Implemented adapters
-cover Apify, Channex, OpenAPI SDI, Turismo5/ROSS1000, Stripe, AlloggiatiWeb, OpenAPI e-signature,
-AirROI and ISTAT, with state inspection, datasets, traffic capture and ordered fault injection.
+cover: 
+- Apify
+- Channex
+- OpenAPI SDI
+- Turismo5/ROSS1000
+- Stripe
+- AlloggiatiWeb
+- OpenAPI e-signature,
+- ISTAT
+
+with state inspection, datasets, traffic capture and ordered fault injection.
 
 Provider-compatible endpoints listen on `9090`; the management UI and Control API listen on
 `9091`. Provider Lab is test tooling and must not be deployed to production.

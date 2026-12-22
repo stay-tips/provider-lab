@@ -3,6 +3,14 @@ provider: alloggiatiweb
 status: implemented
 base_path: /alloggiati/service.asmx
 sources:
+  official_documents:
+    - ../../../docs/alloggiati-web/MANUALE-WS.pdf
+    - ../../../docs/alloggiati-web/MANUALE-ALBERGHI.pdf
+  official_tables:
+    - ../../../docs/alloggiati-web/comuni.csv
+    - ../../../docs/alloggiati-web/stati.csv
+    - ../../../docs/alloggiati-web/documenti.csv
+    - ../../../docs/alloggiati-web/tipo_alloggiato.csv
   consumer_code:
     - ../api/integrations/compliance/alloggiati/client.py
   wsdl:
@@ -15,6 +23,25 @@ authentication:
   operation: GenerateToken
   credentials: [Utente, Password, WsKey]
   subsequent_fields: [Utente, token]
+  token_lifetime: PT1H
+record_layouts:
+  standard:
+    characters: 168
+    operations: [Test, Send, GestioneAppartamenti_Test, GestioneAppartamenti_Send]
+  file_unico:
+    characters: 174
+    apartment_id: { offset: 168, characters: 6 }
+    operations: [GestioneAppartamenti_FileUnico_Test, GestioneAppartamenti_FileUnico_Send]
+  accepted_guest_types: ["16", "17", "18", "19", "20"]
+  validation_error_codes:
+    invalid_length: "11"
+    invalid_field: "12"
+tables:
+  separator: ";"
+  available: [Luoghi, Tipi_Documento, Tipi_Alloggiato, TipoErrore, ListaAppartamenti]
+receipts:
+  format: PDF
+  availability: previous 30 days, excluding current day
 operations:
   - { id: generate_token, soap_action: AlloggiatiService/GenerateToken }
   - { id: authentication_test, soap_action: AlloggiatiService/Authentication_Test }

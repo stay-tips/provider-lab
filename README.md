@@ -61,7 +61,7 @@ the container is recreated.
 | OpenAPI SDI | Implemented | HTTP JSON/XML + OAuth | `/sdi` | 10 workflows / 13 routes |
 | Turismo5 / ROSS1000 | Implemented | SOAP 1.1/WSDL | `/turismo5/service` | 2 |
 | Stripe | Implemented | HTTP form/JSON | `/stripe/v1` | 7 |
-| AlloggiatiWeb | Implemented | SOAP 1.1/1.2 + WSDL | `/alloggiati/service.asmx` | 13 |
+| AlloggiatiWeb | Implemented from official manuals/tables | SOAP 1.1/1.2 + WSDL | `/alloggiati/service.asmx` | 13 |
 | OpenAPI e-signature | Implemented | HTTP JSON/PDF | `/esignature` | 3 |
 | AirROI | Implemented | HTTP JSON | `/airroi/v1` | 20 |
 | ISTAT Comuni | Implemented | CSV over HTTP | `/istat/comuni.csv` | 1 |

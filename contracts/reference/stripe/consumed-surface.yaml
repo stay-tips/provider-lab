@@ -20,16 +20,31 @@ sources:
     - ../api/integrations/stripe_connect_service.py
   official_spec: "https://github.com/stripe/openapi (not pinned in the Lab yet)"
 
+# Comparison with the real test environment (STA-51): scripts/verify_live.py --live.
+# "verified": every compared step (success and error paths) matched Stripe test mode on the
+# Lab's fields: same status code, every Lab field present live with the same JSON type, the
+# fields the API reads present on both sides, same values where deterministic, same error
+# type/code/param. Stripe returns more fields than the Lab: those are not simulated.
+verification:
+  script: scripts/verify_live.py
+  runs:
+    - date: "2026-12-23"
+      run: "20261223201859"
+      environment: "Stripe test mode (api.stripe.com, sk_test_ key, no Connect)"
+      provider_api_version: "2026-02-25.clover"
+      report: "STA-51 document verifica-ambienti-prova"
+
 # status: implemented | verified | not_simulated (see contracts/reference/channex/consumed-surface.yaml)
 operations:
-  - { id: create_customer, sdk: Customer.create, method: POST, path: /customers, status: implemented }
-  - { id: create_setup_intent, sdk: SetupIntent.create, method: POST, path: /setup_intents, status: implemented }
-  - { id: create_payment_intent, sdk: PaymentIntent.create, method: POST, path: /payment_intents, status: implemented }
-  - { id: retrieve_payment_intent, sdk: PaymentIntent.retrieve, method: GET, path: "/payment_intents/{intent_id}", status: implemented }
-  - { id: capture_payment_intent, sdk: PaymentIntent.capture, method: POST, path: "/payment_intents/{intent_id}/capture", status: implemented }
-  - { id: cancel_payment_intent, sdk: PaymentIntent.cancel, method: POST, path: "/payment_intents/{intent_id}/cancel", status: implemented }
-  - { id: create_transfer, sdk: Transfer.create, method: POST, path: /transfers, status: implemented }
-  - { id: create_refund, sdk: Refund.create, method: POST, path: /refunds, status: implemented }
+  - { id: create_customer, sdk: Customer.create, method: POST, path: /customers, status: verified, verified_on: "2026-12-23" }
+  - { id: create_setup_intent, sdk: SetupIntent.create, method: POST, path: /setup_intents, status: verified, verified_on: "2026-12-23" }
+  - { id: create_payment_intent, sdk: PaymentIntent.create, method: POST, path: /payment_intents, status: verified, verified_on: "2026-12-23" }
+  - { id: retrieve_payment_intent, sdk: PaymentIntent.retrieve, method: GET, path: "/payment_intents/{intent_id}", status: verified, verified_on: "2026-12-23" }
+  - { id: capture_payment_intent, sdk: PaymentIntent.capture, method: POST, path: "/payment_intents/{intent_id}/capture", status: verified, verified_on: "2026-12-23" }
+  - { id: cancel_payment_intent, sdk: PaymentIntent.cancel, method: POST, path: "/payment_intents/{intent_id}/cancel", status: verified, verified_on: "2026-12-23" }
+  - { id: create_transfer, sdk: Transfer.create, method: POST, path: /transfers, status: implemented,
+      verification: "2026-12-23: not verified, Stripe Connect is not configured on the test account" }
+  - { id: create_refund, sdk: Refund.create, method: POST, path: /refunds, status: verified, verified_on: "2026-12-23" }
 
   # Called by api main but not simulated: known gaps, reported by scripts/check_api_surface.py.
   - { id: create_checkout_session, sdk: checkout.Session.create, method: POST, path: /checkout/sessions, status: not_simulated,

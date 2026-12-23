@@ -1,4 +1,5 @@
 from collections.abc import Awaitable, Callable
+from datetime import date, timedelta
 from typing import Any
 
 from fastapi import APIRouter, Request
@@ -10,8 +11,65 @@ from provider_lab.providers.channex.channels import (
     not_found,
     register_airbnb_consent_page,
     register_channel_routes,
+    success_message,
+    validation_error,
 )
 from provider_lab.runtime import Runtime
+
+#: JSON:API ``type`` per collection, as Channex staging answers (verified 2026-12-23, STA-51).
+RESOURCE_TYPES = {
+    "properties": "property",
+    "room_types": "room_type",
+    "rate_plans": "rate_plan",
+    "taxes": "tax",
+    "tax_sets": "tax_set",
+    "hotel_policies": "hotel_policy",
+    "cancellation_policies": "cancellation_policy",
+    "groups": "group",
+}
+#: Request attributes Channex returns as ``relationships`` instead of ``attributes``.
+RELATIONSHIP_FIELDS = {"property_id": "property", "room_type_id": "room_type"}
+#: Collections whose answer carries no ``relationships`` (the link is not echoed at all).
+WITHOUT_RELATIONSHIPS = {"hotel_policies", "cancellation_policies", "groups", "properties"}
+#: Request attributes Channex accepts but does not return on that resource.
+NOT_RETURNED = {
+    "properties": {"facilities"},
+    "rate_plans": {
+        "cancellation_policy_logic",
+        "cancellation_policy_deadline",
+        "cancellation_policy_deadline_type",
+        "cancellation_policy_mode",
+        "cancellation_policy_penalty",
+        "guarantee_payment_policy",
+        "_tax_info",
+    },
+}
+#: Attributes Channex refuses when blank (422 ``validation_error``).
+REQUIRED = {"properties": ("title",)}
+ONE_TIME_TOKEN_MESSAGE = (
+    "You have successfully received a one-time token! Use it to exchange to a JWT"
+)
+
+
+def blank_to_null(value: Any) -> Any:
+    """Channex stores blank strings as ``null`` (``phone: ""`` comes back as ``null``)."""
+    if isinstance(value, str) and value == "":
+        return None
+    if isinstance(value, dict):
+        return {key: blank_to_null(child) for key, child in value.items()}
+    return value
+
+
+def rate_as_decimal(rate: Any) -> Any:
+    """Rate plan option rates are sent in minor units (10000) and returned as "100.00"."""
+    if isinstance(rate, int) and not isinstance(rate, bool):
+        return f"{rate / 100:.2f}"
+    return rate
+
+
+def related_property(item: dict[str, Any]) -> str | None:
+    relationship = item.get("relationships", {}).get("property", {}).get("data") or {}
+    return relationship.get("id") or item.get("attributes", {}).get("property_id")
 
 
 def create_router(runtime: Runtime) -> APIRouter:
@@ -30,7 +88,7 @@ def create_router(runtime: Runtime) -> APIRouter:
                     capture,
                     provider="channex",
                     operation=operation,
-                    body={"errors": [{"code": "unauthorized", "title": "API key required"}]},
+                    body={"errors": {"code": "unauthorized", "title": "Unauthorized"}},
                 ),
                 None,
                 1,
@@ -69,15 +127,50 @@ def create_router(runtime: Runtime) -> APIRouter:
     def item(resource_type: str, resource_id: str, attributes: dict[str, Any]) -> dict[str, Any]:
         return {"id": resource_id, "type": resource_type, "attributes": attributes}
 
+    def apply_attributes(resource: str, stored: dict[str, Any], sent: dict[str, Any]) -> None:
+        """Merge request attributes the way Channex answers: blanks become null, links move to
+        ``relationships``, option rates become decimal strings, ignored fields are dropped."""
+        ignored = NOT_RETURNED.get(resource, set())
+        for key, value in sent.items():
+            if key in RELATIONSHIP_FIELDS:
+                if resource not in WITHOUT_RELATIONSHIPS and value:
+                    kind = RELATIONSHIP_FIELDS[key]
+                    stored.setdefault("relationships", {})[kind] = {
+                        "data": {"id": value, "type": kind}
+                    }
+                continue
+            if key in ignored or key == "id":
+                continue
+            if key == "cancellation_policy_penalty" and isinstance(value, int | float):
+                value = str(value)  # staging returns the penalty as a string ("0")
+            if key == "options" and isinstance(value, list):
+                value = [
+                    {**option, "rate": rate_as_decimal(option.get("rate"))}
+                    if isinstance(option, dict)
+                    else option
+                    for option in value
+                ]
+            stored["attributes"][key] = blank_to_null(value)
+
+    def missing_required(resource: str, attributes: dict[str, Any]) -> dict[str, list[str]]:
+        return {
+            name: ["can't be blank"]
+            for name in REQUIRED.get(resource, ())
+            if not str(attributes.get(name) or "").strip()
+        }
+
     async def create_resource(
         request: Request, operation: str, resource: str, wrapper: str, namespace: str
     ) -> Response:
         async def action() -> tuple[Any, int, Any]:
             payload = await request.json()
             attributes = payload.get(wrapper, {})
+            if details := missing_required(resource, attributes):
+                return validation_error(details), 422, payload
             async with runtime.state.lock:
                 resource_id = attributes.get("id") or runtime.state.next_id(namespace)
-                stored = item(resource, resource_id, attributes)
+                stored = item(RESOURCE_TYPES[resource], resource_id, {"id": resource_id})
+                apply_attributes(resource, stored, attributes)
                 runtime.state.resources["channex"][resource][resource_id] = stored
             return {"data": stored}, 201, payload
 
@@ -96,8 +189,8 @@ def create_router(runtime: Runtime) -> APIRouter:
             async with runtime.state.lock:
                 existing = runtime.state.resources["channex"][resource].get(resource_id)
                 if existing is None:
-                    return {"errors": [{"code": "not_found"}]}, 404, payload
-                existing["attributes"].update(attributes)
+                    return not_found(), 404, payload
+                apply_attributes(resource, existing, attributes)
                 stored = existing
             return {"data": stored}, 200, payload
 
@@ -109,11 +202,7 @@ def create_router(runtime: Runtime) -> APIRouter:
                 values = list(runtime.state.resources["channex"][resource].values())
             property_filter = request.query_params.get("filter[property_id]")
             if property_filter:
-                values = [
-                    value
-                    for value in values
-                    if value.get("attributes", {}).get("property_id") == property_filter
-                ]
+                values = [value for value in values if related_property(value) == property_filter]
             return {"data": values, "meta": {"total": len(values)}}, 200, None
 
         return await execute(request, operation, action)
@@ -173,12 +262,16 @@ def create_router(runtime: Runtime) -> APIRouter:
         return await list_resource(request, "list_tax_sets", "tax_sets")
 
     async def push_values(request: Request, operation: str, resource: str) -> Response:
+        """ARI updates are queued by Channex: the answer is one ``task`` per request."""
+
         async def action() -> tuple[Any, int, Any]:
             payload = await request.json()
             values = payload.get("values", [])
             async with runtime.state.lock:
                 runtime.state.resources["channex"][resource].extend(values)
-            return {"data": values, "meta": {"accepted": len(values)}}, 200, payload
+                task_id = runtime.state.next_id("chx-task")
+            body = {"data": [{"id": task_id, "type": "task"}], **success_message()}
+            return body, 200, payload
 
         return await execute(request, operation, action)
 
@@ -192,10 +285,30 @@ def create_router(runtime: Runtime) -> APIRouter:
 
     @router.get("/availability")
     async def get_availability(request: Request) -> Response:
+        """``{"data": {room_type_id: {date: availability}}}``, last pushed value per day."""
+
         async def action() -> tuple[Any, int, Any]:
             async with runtime.state.lock:
                 values = list(runtime.state.resources["channex"]["availability"])
-            return {"data": values, "meta": {"total": len(values)}}, 200, None
+            query = request.query_params
+            property_filter = query.get("filter[property_id]")
+            low = query.get("filter[date][gte]") or query.get("filter[date]")
+            high = query.get("filter[date][lte]") or query.get("filter[date]")
+            grid: dict[str, dict[str, Any]] = {}
+            for value in values:
+                room_type = value.get("room_type_id")
+                start, end = value.get("date_from") or value.get("date"), value.get("date_to")
+                if not room_type or not start:
+                    continue
+                if property_filter and value.get("property_id") != property_filter:
+                    continue
+                day, last = date.fromisoformat(start), date.fromisoformat(end or start)
+                while day <= last:
+                    key = day.isoformat()
+                    if (not low or key >= low) and (not high or key <= high):
+                        grid.setdefault(room_type, {})[key] = value.get("availability")
+                    day += timedelta(days=1)
+            return {"data": grid}, 200, None
 
         return await execute(request, "get_availability", action)
 
@@ -247,13 +360,15 @@ def create_router(runtime: Runtime) -> APIRouter:
     async def add_property_to_group(group_id: str, property_id: str, request: Request) -> Response:
         async def action() -> tuple[Any, int, Any]:
             async with runtime.state.lock:
-                group = runtime.state.resources["channex"]["groups"].get(group_id)
-                if group is None:
-                    return {"errors": [{"code": "not_found"}]}, 404, None
-                properties = group["attributes"].setdefault("property_ids", [])
-                if property_id not in properties:
-                    properties.append(property_id)
-            return {"data": group}, 200, None
+                resources = runtime.state.resources["channex"]
+                if group_id not in resources["groups"]:
+                    return not_found(), 404, None
+                members = resources.setdefault("group_properties", {}).setdefault(group_id, [])
+                if property_id in members:
+                    message = "Only one GroupProperty entity per Group and Property pair allowed!"
+                    return validation_error({"property_id": [message]}), 422, None
+                members.append(property_id)
+            return success_message(), 200, None
 
         return await execute(request, "add_property_to_group", action)
 
@@ -263,7 +378,8 @@ def create_router(runtime: Runtime) -> APIRouter:
             payload = await request.json()
             async with runtime.state.lock:
                 token = runtime.state.next_id("chx-token")
-            return {"data": {"token": token, "expires_in": 900}}, 201, payload
+            body = {"data": {"token": token}, "meta": {"message": ONE_TIME_TOKEN_MESSAGE}}
+            return body, 200, payload
 
         return await execute(request, "create_one_time_token", action)
 
@@ -277,7 +393,7 @@ def create_router(runtime: Runtime) -> APIRouter:
             async with runtime.state.lock:
                 thread = runtime.state.resources["channex"]["message_threads"].get(thread_id)
             if thread is None:
-                return {"errors": [{"code": "not_found"}]}, 404, None
+                return not_found(), 404, None
             return {"data": thread}, 200, None
 
         return await execute(request, "get_message_thread", action)
@@ -287,7 +403,9 @@ def create_router(runtime: Runtime) -> APIRouter:
         async def action() -> tuple[Any, int, Any]:
             async with runtime.state.lock:
                 thread = runtime.state.resources["channex"]["message_threads"].get(thread_id)
-                messages = thread.get("messages", []) if thread else []
+            if thread is None:
+                return not_found(), 404, None
+            messages = thread.get("messages", [])
             return {"data": messages, "meta": {"total": len(messages)}}, 200, None
 
         return await execute(request, "list_thread_messages", action)
@@ -314,7 +432,7 @@ def create_router(runtime: Runtime) -> APIRouter:
             async with runtime.state.lock:
                 thread = runtime.state.resources["channex"]["message_threads"].get(thread_id)
                 if thread is None:
-                    return {"errors": [{"code": "not_found"}]}, 404, None
+                    return not_found(), 404, None
                 thread["attributes"][key] = True
             return {"data": thread}, 200, None
 
@@ -347,7 +465,7 @@ def create_router(runtime: Runtime) -> APIRouter:
             async with runtime.state.lock:
                 revision = runtime.state.resources["channex"]["booking_revisions"].get(revision_id)
                 if revision is None:
-                    return {"errors": [{"code": "not_found"}]}, 404, None
+                    return not_found(), 404, None
                 revision["acked"] = True
             return {"data": revision}, 200, None
 

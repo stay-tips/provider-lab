@@ -78,7 +78,13 @@ class Outcome:
 
 
 OK = Outcome(True)
-INVALID_AUTH = Outcome(False, "1", "AUTENTICAZIONE_NON_VALIDA", "Token non valido o scaduto")
+#: As the live service answers a wrong token (Authentication_Test, Test, Tabella; 2026-12-23).
+INVALID_AUTH = Outcome(
+    False, "9", "ERRORE_AUTENTICAZIONE", "Token non valido:Decrypt Token non riuscito"
+)
+ARRIVAL_ERROR = Outcome(False, "12", "SCHEDINA_CAMPO_NON_CORRETTO", "Data di Arrivo Errata")
+#: Italian civil time for the arrival-date rule (CET/CEST without a tz database dependency).
+ROME_WINTER, ROME_SUMMER = timedelta(hours=1), timedelta(hours=2)
 
 
 def _local(element: ET.Element) -> str:
@@ -165,6 +171,7 @@ class ReferenceTables:
                 "stati": "stati.csv",
                 "documenti": "documenti.csv",
                 "tipi": "tipo_alloggiato.csv",
+                "errori": "tipo_errore.csv",
             }.items()
         }
         self.comuni = {row["Codice"]: row for row in self._rows["comuni"]}
@@ -209,13 +216,7 @@ class ReferenceTables:
         if table_type == "Tipi_Alloggiato":
             return self._csv(self._rows["tipi"])
         if table_type == "TipoErrore":
-            return self._csv(
-                [
-                    {"Codice": "1", "Descrizione": "AUTENTICAZIONE_NON_VALIDA"},
-                    {"Codice": "11", "Descrizione": "SCHEDINA_FORMATO_NON_CORRETTO"},
-                    {"Codice": "12", "Descrizione": "SCHEDINA_CAMPO_NON_CORRETTO"},
-                ]
-            )
+            return self._csv(self._rows["errori"])
         if table_type == "ListaAppartamenti":
             rows = [
                 {
@@ -254,6 +255,17 @@ class RecordValidator:
         self.tables = tables
 
     @staticmethod
+    def italian_date(moment: datetime) -> date:
+        """The calendar day in Italy: CEST from the last Sunday of March to the last of October."""
+
+        def last_sunday(year: int, month: int) -> datetime:
+            day = datetime(year, month + 1, 1, 1, tzinfo=moment.tzinfo) - timedelta(days=1)
+            return day - timedelta(days=(day.weekday() + 1) % 7)
+
+        summer = last_sunday(moment.year, 3) <= moment < last_sunday(moment.year, 10)
+        return (moment + (ROME_SUMMER if summer else ROME_WINTER)).date()
+
+    @staticmethod
     def _required(value: str, label: str) -> Outcome | None:
         if not value.strip():
             return Outcome(False, "12", "SCHEDINA_CAMPO_NON_CORRETTO", f"{label} obbligatorio")
@@ -279,15 +291,12 @@ class RecordValidator:
         file_unico: bool,
         apartments: dict[str, dict[str, Any]],
         user: str,
+        today: date | None = None,
     ) -> Outcome:
         expected = 174 if file_unico else 168
         if len(record) != expected:
-            return Outcome(
-                False,
-                "11",
-                "SCHEDINA_FORMATO_NON_CORRETTO",
-                f"Dimensione riga errata: attesi {expected} caratteri, ricevuti {len(record)}",
-            )
+            # Live detail text, verified with Test() on 2026-12-23.
+            return Outcome(False, "11", "SCHEDINA_FORMATO_NON_CORRETTO", "Dimensione Riga errata")
 
         fields = {
             "tipo": record[0:2],
@@ -325,6 +334,10 @@ class RecordValidator:
             return Outcome(False, "12", "SCHEDINA_CAMPO_NON_CORRETTO", "Tipo Alloggiato non valido")
         if error := self._date(fields["arrivo"], "Data Arrivo"):
             return error
+        # The live service accepts only today's or yesterday's arrival (Italian date).
+        arrival = datetime.strptime(fields["arrivo"], "%d/%m/%Y").date()
+        if today is not None and arrival not in {today, today - timedelta(days=1)}:
+            return ARRIVAL_ERROR
         if error := self._date(fields["nascita"], "Data Nascita"):
             return error
         if not fields["giorni"].isdigit() or not 1 <= int(fields["giorni"]) <= 30:
@@ -451,27 +464,30 @@ class AlloggiatiService:
         resources: dict[str, Any],
         user: str,
     ) -> None:
-        valid = bool(user and _first(root, "Password") and _first(root, "WsKey"))
+        # Codes of the official TipoErrore table; a refusal carries no GenerateTokenResult.
+        if not user:
+            _outcome(response, "result", Outcome(False, "1", "UTENTE_INESISTENTE"))
+            return
+        if not _first(root, "Password"):
+            _outcome(response, "result", Outcome(False, "4", "PASSWORD_NON_VALIDA"))
+            return
+        if not _first(root, "WsKey"):
+            _outcome(response, "result", Outcome(False, "5", "WSKEY_NON_VALIDA"))
+            return
         issued = self.runtime.state.clock.now()
         expires = issued + timedelta(hours=1)
-        token = self.runtime.state.next_id("alloggiati-token") if valid else ""
-        if valid:
-            resources["tokens"][token] = {
-                "id": token,
-                "utente": user,
-                "issued": issued.isoformat(),
-                "expires": expires.isoformat(),
-            }
+        token = self.runtime.state.next_id("alloggiati-token")
+        resources["tokens"][token] = {
+            "id": token,
+            "utente": user,
+            "issued": issued.isoformat(),
+            "expires": expires.isoformat(),
+        }
         token_info = _child(response, "GenerateTokenResult")
         _child(token_info, "issued", issued.isoformat())
         _child(token_info, "expires", expires.isoformat())
         _child(token_info, "token", token)
-        outcome = (
-            OK
-            if valid
-            else Outcome(False, "1", "AUTENTICAZIONE_NON_VALIDA", "Credenziali mancanti")
-        )
-        _outcome(response, "result", outcome)
+        _outcome(response, "result", OK)
 
     def _records(
         self,
@@ -494,7 +510,11 @@ class AlloggiatiService:
                 )
 
         _outcome(response, f"{request.operation}Result", operation_outcome)
+        if not authenticated:
+            # The live service answers a wrong token with the operation result only.
+            return
         records = _values(request.root, "string")
+        today = RecordValidator.italian_date(self.runtime.state.clock.now())
         outcomes = (
             [
                 self.validator.validate(
@@ -502,6 +522,7 @@ class AlloggiatiService:
                     file_unico=request.operation in FILE_UNICO_OPERATIONS,
                     apartments=resources["apartments"],
                     user=user,
+                    today=today,
                 )
                 for record in records
             ]

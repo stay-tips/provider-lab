@@ -1,0 +1,1161 @@
+"""Compare the Lab with the providers' real test environments (STA-51, part (d) of STA-12).
+
+Usage::
+
+    python scripts/verify_live.py                                  # plan only: no network call
+    python scripts/verify_live.py --live \
+        --env-file ../api/.env --env-file ../api/.env.local \
+        --providers stripe,channex,alloggiati --out var/verify-live
+
+Nothing leaves the machine without ``--live``: without it the script prints the plan and exits,
+so it never runs in CI or in the nightly suite. With ``--live`` every provider also needs its
+variables (read from the environment or from ``--env-file``; values are never printed):
+
+========== ============================================== =========================================
+Provider   Variables                                      Guard, checked before any call
+========== ============================================== =========================================
+stripe     STRIPE_PRIVATE_KEY                             key starts with ``sk_test_``/``rk_test_``
+channex    CHANNEX_API_KEY, CHANNEX_BASE_URL              host is exactly ``staging.channex.io``
+alloggiati ALLOGGIATI_UTENTE, ALLOGGIATI_PASSWORD,        closed list of operations: GenerateToken,
+           ALLOGGIATI_WSKEY                               Authentication_Test, Test, Tabella
+========== ============================================== =========================================
+
+Every scenario sends the same synthetic request to the Lab (in process) and to the test
+environment, then compares status code, response structure (paths and JSON types, or SOAP
+element paths), the fields the API reads, and error codes. Objects written to Channex staging
+carry the ``PLAB-VERIFY-`` prefix and are deleted at the end (a sweep also removes leftovers of
+earlier runs); Stripe test objects carry it in their metadata.
+
+The report holds no secret: bodies are reduced to their shape, identifiers and tokens are masked
+(:func:`redact`). Exit code: 0 when every compared operation matches, 1 otherwise, 2 on a guard
+or configuration error.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import sys
+import uuid
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from dataclasses import asdict, dataclass, field
+from datetime import UTC, date, datetime, timedelta
+from pathlib import Path
+from typing import Any
+from urllib.parse import urlencode, urlparse
+from xml.etree import ElementTree as ET
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "src"))
+
+PREFIX = "PLAB-VERIFY-"
+STRIPE_API_VERSION = "2026-02-25.clover"
+STRIPE_BASE = "https://api.stripe.com/v1"
+CHANNEX_HOST = "staging.channex.io"
+ALLOGGIATI_URL = "https://alloggiatiweb.poliziadistato.it/service/Service.asmx"
+#: The only Alloggiati operations this client can emit. ``Send`` and ``Ricevuta`` are forbidden
+#: by STA-51 and deliberately not implemented: there is no code path that builds them.
+ALLOGGIATI_ALLOWED = frozenset({"GenerateToken", "Authentication_Test", "Test", "Tabella"})
+
+PROVIDER_VARIABLES = {
+    "stripe": ("STRIPE_PRIVATE_KEY",),
+    "channex": ("CHANNEX_API_KEY", "CHANNEX_BASE_URL"),
+    "alloggiati": ("ALLOGGIATI_UTENTE", "ALLOGGIATI_PASSWORD", "ALLOGGIATI_WSKEY"),
+}
+
+
+class GuardError(RuntimeError):
+    """A safety guard refused the configuration: no call was made."""
+
+
+# -- Environment ------------------------------------------------------------------------------
+
+
+def read_env_files(paths: list[Path]) -> dict[str, str]:
+    """``KEY=value`` lines of the given files, later files winning. Values are never printed."""
+    values: dict[str, str] = {}
+    for path in paths:
+        for line in path.read_text(encoding="utf-8").splitlines():
+            match = re.match(r"^\s*(?:export\s+)?([A-Z0-9_]+)\s*=\s*(.*)$", line)
+            if not match:
+                continue
+            raw = match.group(2).strip()
+            if raw[:1] in {'"', "'"} and raw[-1:] == raw[:1]:
+                raw = raw[1:-1]
+            else:
+                raw = raw.split(" #", 1)[0].strip()
+            values[match.group(1)] = raw
+    return values
+
+
+def guard_stripe(env: dict[str, str]) -> None:
+    if not env["STRIPE_PRIVATE_KEY"].startswith(("sk_test_", "rk_test_")):
+        raise GuardError("STRIPE_PRIVATE_KEY is not a test-mode key: refusing to call Stripe")
+
+
+def guard_channex(env: dict[str, str]) -> None:
+    if urlparse(env["CHANNEX_BASE_URL"]).hostname != CHANNEX_HOST:
+        raise GuardError(f"CHANNEX_BASE_URL host is not {CHANNEX_HOST}: refusing to call Channex")
+
+
+def guard_alloggiati_operation(operation: str) -> None:
+    if operation not in ALLOGGIATI_ALLOWED:
+        raise GuardError(f"Alloggiati operation {operation} is outside the allowed list")
+
+
+GUARDS: dict[str, Callable[[dict[str, str]], None]] = {
+    "stripe": guard_stripe,
+    "channex": guard_channex,
+    "alloggiati": lambda env: None,
+}
+
+
+# -- Redaction --------------------------------------------------------------------------------
+
+_ID_PATTERNS = [
+    (re.compile(r"\b(?:sk|rk|pk)_(?:test|live)_[A-Za-z0-9]+"), "<key>"),
+    (re.compile(r"\bwhsec_[A-Za-z0-9]+"), "<secret>"),
+    (re.compile(r"\b(?:acct|cus|seti|pi|pm|ch|py|re|tr|txn|src|card|req|evt)_[A-Za-z0-9]{6,}"),
+     "<id>"),
+    (re.compile(r"\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b", re.I),
+     "<uuid>"),
+    (re.compile(r"_secret_[A-Za-z0-9]+"), "_secret_<masked>"),
+]
+
+
+def redact(text: str, secrets: list[str] | None = None) -> str:
+    for secret in secrets or []:
+        if secret:
+            text = text.replace(secret, "<secret>")
+    for pattern, replacement in _ID_PATTERNS:
+        text = pattern.sub(replacement, text)
+    return text
+
+
+# -- Shapes and comparison --------------------------------------------------------------------
+
+
+def json_type(value: Any) -> str:
+    if value is None:
+        return "null"
+    if isinstance(value, bool):
+        return "boolean"
+    if isinstance(value, int):
+        return "integer"
+    if isinstance(value, float):
+        return "number"
+    if isinstance(value, str):
+        return "string"
+    if isinstance(value, list):
+        return "array"
+    return "object"
+
+
+#: Object keys that are data, not field names: UUIDs, dates, Lab ids (``chx-room-000001``).
+DYNAMIC_KEY = re.compile(
+    r"^(?:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
+    r"|\d{4}-\d{2}-\d{2}|[a-z][a-z0-9]*(?:-[a-z0-9]+)*-\d{6})$",
+    re.I,
+)
+
+
+def shape(value: Any, path: str = "$") -> dict[str, str]:
+    """Flatten a JSON document into ``path -> type``; array items share the ``[]`` path and
+    dynamic object keys (ids, dates) share ``{*}``."""
+    result = {path: json_type(value)}
+    if isinstance(value, dict):
+        for key, child in value.items():
+            name = "{*}" if DYNAMIC_KEY.match(str(key)) else key
+            for child_path, child_type in shape(child, f"{path}.{name}").items():
+                result.setdefault(child_path, child_type)
+    elif isinstance(value, list):
+        for child in value:
+            for child_path, child_type in shape(child, f"{path}[]").items():
+                result.setdefault(child_path, child_type)
+    return result
+
+
+def pick(document: Any, path: str) -> Any:
+    """Value at a dotted path (``data.attributes.title``); ``...`` marks a missing value."""
+    current = document
+    for part in path.split("."):
+        if isinstance(current, dict) and part in current:
+            current = current[part]
+        elif isinstance(current, list) and part.isdigit() and int(part) < len(current):
+            current = current[int(part)]
+        else:
+            return ...
+    return current
+
+
+@dataclass
+class Exchange:
+    status: int
+    body: Any
+    text: str
+
+
+@dataclass
+class Comparison:
+    provider: str
+    operation: str
+    step: str
+    verdict: str  # match | differs | not_verified
+    lab_status: int | None = None
+    live_status: int | None = None
+    differences: list[str] = field(default_factory=list)
+    notes: list[str] = field(default_factory=list)
+    live_only_fields: list[str] = field(default_factory=list)
+
+
+def compare_json(
+    provider: str,
+    operation: str,
+    step: str,
+    lab: Exchange,
+    live: Exchange,
+    *,
+    consumed: tuple[str, ...] = (),
+    equal: tuple[str, ...] = (),
+    error_fields: tuple[str, ...] = (),
+    forbidden_live: str | None = None,
+) -> Comparison:
+    """Same status; Lab paths exist live with the same type; consumed fields present on both
+    sides; ``equal`` fields hold the same value; ``error_fields`` hold the same value."""
+    result = Comparison(provider, operation, step, "match", lab.status, live.status)
+    if forbidden_live and live.status == 403:
+        result.verdict = "not_verified"
+        result.notes.append(forbidden_live)
+        return result
+    if lab.status != live.status:
+        result.differences.append(f"status: Lab {lab.status}, live {live.status}")
+    lab_shape, live_shape = shape(lab.body), shape(live.body)
+    for path, lab_type in sorted(lab_shape.items()):
+        live_type = live_shape.get(path)
+        if live_type is None:
+            result.differences.append(f"{path}: only in the Lab ({lab_type})")
+        elif live_type != lab_type:
+            if "null" in (live_type, lab_type):
+                result.notes.append(f"{path}: Lab {lab_type}, live {live_type} (nullable)")
+            else:
+                result.differences.append(f"{path}: Lab {lab_type}, live {live_type}")
+    for path in consumed:
+        for side, body in (("Lab", lab.body), ("live", live.body)):
+            if pick(body, path) is ...:
+                result.differences.append(f"consumed field {path} missing on {side}")
+    for path in equal + error_fields:
+        lab_value, live_value = pick(lab.body, path), pick(live.body, path)
+        if lab_value != live_value:
+            result.differences.append(
+                f"{path}: Lab {redact(repr(lab_value))}, live {redact(repr(live_value))}"
+            )
+    result.live_only_fields = sorted(
+        path for path in live_shape if path not in lab_shape and path.count(".") <= 2
+    )
+    if result.differences:
+        result.verdict = "differs"
+    return result
+
+
+def xml_paths(text: str) -> dict[str, str]:
+    """SOAP envelope as ``element path -> text kind`` (namespaces kept, values reduced)."""
+    root = ET.fromstring(text.encode("utf-8"))
+    paths: dict[str, str] = {}
+
+    def walk(element: ET.Element, prefix: str) -> None:
+        path = f"{prefix}/{element.tag}"
+        value = (element.text or "").strip()
+        kind = "empty" if not value else ("boolean" if value in {"true", "false"} else "text")
+        paths.setdefault(path, kind)
+        for child in element:
+            walk(child, path)
+
+    walk(root, "")
+    return paths
+
+
+def local_value(text: str, name: str) -> str | None:
+    root = ET.fromstring(text.encode("utf-8"))
+    for element in root.iter():
+        if element.tag.rsplit("}", 1)[-1] == name:
+            return element.text or ""
+    return None
+
+
+def local_values(text: str, name: str) -> list[str]:
+    root = ET.fromstring(text.encode("utf-8"))
+    return [e.text or "" for e in root.iter() if e.tag.rsplit("}", 1)[-1] == name]
+
+
+def compare_soap(
+    operation: str,
+    step: str,
+    lab: Exchange,
+    live: Exchange,
+    *,
+    equal: tuple[str, ...] = (),
+) -> Comparison:
+    result = Comparison("alloggiati", operation, step, "match", lab.status, live.status)
+    if lab.status != live.status:
+        result.differences.append(f"HTTP status: Lab {lab.status}, live {live.status}")
+    lab_paths, live_paths = xml_paths(lab.text), xml_paths(live.text)
+    for path in sorted(set(lab_paths) | set(live_paths)):
+        if path not in live_paths:
+            result.differences.append(f"{path}: only in the Lab")
+        elif path not in lab_paths:
+            result.differences.append(f"{path}: only live")
+        elif lab_paths[path] != live_paths[path]:
+            if "empty" in (lab_paths[path], live_paths[path]):
+                result.notes.append(f"{path}: Lab {lab_paths[path]}, live {live_paths[path]}")
+            else:
+                result.differences.append(
+                    f"{path}: Lab {lab_paths[path]}, live {live_paths[path]}"
+                )
+    for name in equal:
+        lab_value, live_value = local_values(lab.text, name), local_values(live.text, name)
+        if lab_value != live_value:
+            result.differences.append(
+                f"{name}: Lab {redact(repr(lab_value))[:300]}, "
+                f"live {redact(repr(live_value))[:300]}"
+            )
+    if result.differences:
+        result.verdict = "differs"
+    return result
+
+
+# -- Transports -------------------------------------------------------------------------------
+
+
+class Target:
+    """One side of the comparison: ``lab`` (in-process ASGI app) or ``live`` (test env)."""
+
+    def __init__(self, name: str, client: Any, base: str) -> None:
+        self.name = name
+        self.client = client
+        self.base = base.rstrip("/")
+
+    def request(
+        self,
+        method: str,
+        path: str,
+        *,
+        headers: dict[str, str] | None = None,
+        content: bytes | str | None = None,
+        json_body: Any = None,
+    ) -> Exchange:
+        kwargs: dict[str, Any] = {"headers": headers or {}}
+        if json_body is not None:
+            kwargs["content"] = json.dumps(json_body)
+            kwargs["headers"] = {"content-type": "application/json", **kwargs["headers"]}
+        elif content is not None:
+            kwargs["content"] = content
+        if self.name == "live":
+            kwargs["timeout"] = 60
+        response = self.client.request(method, f"{self.base}{path}", **kwargs)
+        text = response.text
+        try:
+            body = response.json()
+        except ValueError:
+            body = None
+        return Exchange(response.status_code, body, text)
+
+
+@contextmanager
+def lab_client() -> Iterator[Any]:
+    from fastapi.testclient import TestClient
+
+    from provider_lab.provider_gateway.app import create_provider_app
+    from provider_lab.runtime import Runtime
+
+    runtime = Runtime()
+    # The Lab clock starts at 2026-01-01; the live services run on the real date (Alloggiati
+    # accepts only today's or yesterday's arrival).
+    runtime.state.clock.set(datetime.now(UTC))
+    with TestClient(create_provider_app(runtime)) as client:
+        yield client
+
+
+@contextmanager
+def live_client() -> Iterator[Any]:
+    import httpx
+
+    with httpx.Client(follow_redirects=False) as client:
+        yield client
+
+
+def form_encode(data: dict[str, Any]) -> str:
+    """Encode like stripe-python: nested dicts as ``a[b]``, lists as ``a[0]``."""
+    pairs: list[tuple[str, str]] = []
+
+    def add(key: str, value: Any) -> None:
+        if isinstance(value, dict):
+            for child_key, child in value.items():
+                add(f"{key}[{child_key}]", child)
+        elif isinstance(value, list):
+            for index, child in enumerate(value):
+                add(f"{key}[{index}]", child)
+        elif isinstance(value, bool):
+            pairs.append((key, "true" if value else "false"))
+        elif value is not None:
+            pairs.append((key, str(value)))
+
+    for key, value in data.items():
+        add(key, value)
+    return urlencode(pairs)
+
+
+# -- Stripe -----------------------------------------------------------------------------------
+
+PI_CONSUMED = ("id", "status", "metadata", "amount_received", "amount", "currency",
+               "payment_method")
+STRIPE_ERROR = ("error.type", "error.code")
+
+
+def run_stripe(env: dict[str, str], run_id: str, lab: Target, live: Target) -> list[Comparison]:
+    guard_stripe(env)
+    key = env["STRIPE_PRIVATE_KEY"]
+    results: list[Comparison] = []
+    ids: dict[str, dict[str, str]] = {"lab": {}, "live": {}}
+    tag = f"{PREFIX}{run_id}"
+
+    def call(
+        target: Target, method: str, path: str, data: dict[str, Any] | None = None,
+        *, idempotency: str | None = None, auth: bool = True,
+    ) -> Exchange:
+        headers = {"stripe-version": STRIPE_API_VERSION}
+        if auth:
+            headers["authorization"] = (
+                f"Bearer {key}" if target.name == "live" else "Bearer sk_test_synthetic"
+            )
+        if idempotency:
+            headers["idempotency-key"] = f"{tag}-{idempotency}"
+        if method == "POST":
+            headers["content-type"] = "application/x-www-form-urlencoded"
+            return target.request(method, path, headers=headers,
+                                  content=form_encode(data or {}))
+        query = f"?{form_encode(data)}" if data else ""
+        return target.request(method, f"{path}{query}", headers=headers)
+
+    def both(operation: str, step: str, build: Callable[[Target, dict[str, str]], Exchange],
+             **compare: Any) -> tuple[Exchange, Exchange]:
+        lab_x = build(lab, ids["lab"])
+        live_x = build(live, ids["live"])
+        results.append(compare_json("stripe", operation, step, lab_x, live_x, **compare))
+        return lab_x, live_x
+
+    metadata = {"plab_verify": tag, "booking": tag}
+    lab_x, live_x = both(
+        "create_customer", "Customer.create with metadata and idempotency key",
+        lambda t, _: call(t, "POST", "/customers", {"metadata": metadata, "name": tag},
+                          idempotency="customer"),
+        consumed=("id",), equal=("object", "metadata"),
+    )
+    ids["lab"]["customer"] = lab_x.body.get("id", "")
+    ids["live"]["customer"] = live_x.body.get("id", "")
+
+    lab_x, live_x = both(
+        "create_setup_intent", "SetupIntent.create off_session, confirm, card only",
+        lambda t, i: call(t, "POST", "/setup_intents", {
+            "customer": i["customer"], "payment_method": "pm_card_visa", "usage": "off_session",
+            "confirm": True, "payment_method_types": ["card"], "metadata": metadata,
+        }),
+        consumed=("id", "status"), equal=("object", "status", "usage"),
+    )
+    ids["lab"]["payment_method"] = pick(lab_x.body, "payment_method") or "pm_card_visa"
+    live_pm = pick(live_x.body, "payment_method")
+    ids["live"]["payment_method"] = live_pm if isinstance(live_pm, str) else "pm_card_visa"
+
+    def hold(t: Target, i: dict[str, str], amount: int, name: str) -> Exchange:
+        return call(t, "POST", "/payment_intents", {
+            "amount": amount, "currency": "eur", "customer": i["customer"],
+            "payment_method": i["payment_method"], "off_session": True, "confirm": True,
+            "capture_method": "manual", "payment_method_types": ["card"], "metadata": metadata,
+        }, idempotency=name)
+
+    lab_x, live_x = both(
+        "create_payment_intent", "PaymentIntent.create off-session manual-capture hold",
+        lambda t, i: hold(t, i, 12000, "hold-1"),
+        consumed=PI_CONSUMED,
+        equal=("object", "status", "amount", "amount_capturable", "amount_received",
+               "capture_method", "currency", "metadata"),
+    )
+    ids["lab"]["intent"] = lab_x.body.get("id", "")
+    ids["live"]["intent"] = live_x.body.get("id", "")
+
+    both(
+        "create_payment_intent", "PaymentIntent.create repeated with the same idempotency key",
+        lambda t, i: hold(t, i, 12000, "hold-1"),
+        consumed=PI_CONSUMED, equal=("object", "status", "amount"),
+    )
+    both(
+        "retrieve_payment_intent", "PaymentIntent.retrieve",
+        lambda t, i: call(t, "GET", f"/payment_intents/{i['intent']}"),
+        consumed=PI_CONSUMED, equal=("object", "status", "amount", "amount_capturable"),
+    )
+    both(
+        "capture_payment_intent", "PaymentIntent.capture partial (amount_to_capture)",
+        lambda t, i: call(t, "POST", f"/payment_intents/{i['intent']}/capture",
+                          {"amount_to_capture": 8000}),
+        consumed=("amount_received",),
+        equal=("object", "status", "amount_received", "amount_capturable"),
+    )
+    both(
+        "create_refund", "Refund.create partial on the captured intent",
+        lambda t, i: call(t, "POST", "/refunds", {
+            "payment_intent": i["intent"], "amount": 3000,
+            "metadata": {"reason": "lost_nights", "plab_verify": tag},
+        }, idempotency="refund-1"),
+        consumed=("id", "status", "amount"),
+        equal=("object", "status", "amount", "currency", "metadata"),
+    )
+    both(
+        "create_refund", "Refund.create above the unrefunded amount (error)",
+        lambda t, i: call(t, "POST", "/refunds", {"payment_intent": i["intent"],
+                                                  "amount": 999999}),
+        error_fields=STRIPE_ERROR + ("error.param",),
+    )
+    both(
+        "create_refund", "Refund.create without payment_intent (error)",
+        lambda t, i: call(t, "POST", "/refunds", {"amount": 100}),
+        error_fields=STRIPE_ERROR,
+    )
+
+    lab_x, live_x = both(
+        "create_payment_intent", "PaymentIntent.create second hold (to cancel)",
+        lambda t, i: hold(t, i, 5000, "hold-2"),
+        consumed=PI_CONSUMED, equal=("object", "status", "amount"),
+    )
+    ids["lab"]["intent2"] = lab_x.body.get("id", "")
+    ids["live"]["intent2"] = live_x.body.get("id", "")
+    both(
+        "cancel_payment_intent", "PaymentIntent.cancel on a held intent",
+        lambda t, i: call(t, "POST", f"/payment_intents/{i['intent2']}/cancel"),
+        consumed=PI_CONSUMED,
+        equal=("object", "status", "amount_capturable", "cancellation_reason"),
+    )
+    both(
+        "capture_payment_intent", "PaymentIntent.capture on a canceled intent (error)",
+        lambda t, i: call(t, "POST", f"/payment_intents/{i['intent2']}/capture"),
+        error_fields=STRIPE_ERROR,
+    )
+    both(
+        "retrieve_payment_intent", "PaymentIntent.retrieve of an unknown id (error)",
+        lambda t, i: call(t, "GET", "/payment_intents/pi_PLABVERIFYmissing0000"),
+        error_fields=STRIPE_ERROR,
+    )
+    both(
+        "create_customer", "request without API key (error)",
+        lambda t, i: call(t, "POST", "/customers", {}, auth=False),
+        error_fields=("error.type",),
+    )
+    results.append(Comparison(
+        "stripe", "create_transfer", "Transfer.create", "not_verified",
+        notes=["Stripe Connect is not configured on the test account (excluded by STA-51)"],
+    ))
+    return results
+
+
+# -- Channex ----------------------------------------------------------------------------------
+
+CHANNEX_ERROR = ("errors.code", "errors.title")
+
+
+def run_channex(env: dict[str, str], run_id: str, lab: Target, live: Target) -> list[Comparison]:
+    guard_channex(env)
+    key = env["CHANNEX_API_KEY"]
+    results: list[Comparison] = []
+    ids: dict[str, dict[str, str]] = {"lab": {}, "live": {}}
+    created: list[tuple[str, str]] = []  # live objects to delete, in creation order
+    title = f"{PREFIX}{run_id}"
+    day = date.today() + timedelta(days=60)
+
+    def call(target: Target, method: str, path: str, body: Any = None) -> Exchange:
+        headers = {"user-api-key": key if target.name == "live" else "synthetic"}
+        return target.request(method, path, headers=headers, json_body=body)
+
+    def both(operation: str, step: str, build: Callable[[Target, dict[str, str]], Exchange],
+             **compare: Any) -> tuple[Exchange, Exchange]:
+        lab_x = build(lab, ids["lab"])
+        live_x = build(live, ids["live"])
+        results.append(compare_json("channex", operation, step, lab_x, live_x, **compare))
+        return lab_x, live_x
+
+    def remember(name: str, lab_x: Exchange, live_x: Exchange, kind: str | None) -> None:
+        ids["lab"][name] = str(pick(lab_x.body, "data.id")) if lab_x.body else ""
+        live_id = pick(live_x.body, "data.id") if live_x.body else ...
+        ids["live"][name] = "" if live_id is ... else str(live_id)
+        if kind and ids["live"][name]:
+            created.append((kind, ids["live"][name]))
+
+    try:
+        both("list_property_facilities", "GET /property_facilities",
+             lambda t, i: call(t, "GET", "/property_facilities"),
+             consumed=("data",))
+
+        lab_x, live_x = both(
+            "create_group", "POST /groups",
+            lambda t, i: call(t, "POST", "/groups", {"group": {"title": title}}),
+            consumed=("data.id",), equal=("data.type", "data.attributes.title"),
+        )
+        remember("group", lab_x, live_x, "groups")
+        both("update_group", "PUT /groups/{id}",
+             lambda t, i: call(t, "PUT", f"/groups/{i['group']}",
+                               {"group": {"title": f"{title}-renamed"}}),
+             equal=("data.type", "data.attributes.title"))
+
+        property_payload = {
+            "title": title, "currency": "EUR", "email": "plab-verify@example.invalid",
+            "phone": "", "website": "", "country": "IT", "state": "Toscana",
+            "city": "Firenze", "address": "Via Sintetica 1", "zip_code": "50100",
+            "timezone": "Europe/Rome", "property_type": "apartment", "facilities": [],
+            "content": {"description": "Synthetic Provider Lab verification property",
+                        "important_information": ""},
+            "latitude": "43.7696", "longitude": "11.2558",
+        }
+        lab_x, live_x = both(
+            "create_property", "POST /properties (mapper.property_to_channex shape)",
+            lambda t, i: call(t, "POST", "/properties", {"property": property_payload}),
+            consumed=("data.id",),
+            equal=("data.type", "data.attributes.title", "data.attributes.currency"),
+        )
+        remember("property", lab_x, live_x, "properties")
+        both("add_property_to_group", "POST /groups/{group}/properties/{property}",
+             lambda t, i: call(t, "POST", f"/groups/{i['group']}/properties/{i['property']}"))
+        both("add_property_to_group", "same association again (API treats 422 as success)",
+             lambda t, i: call(t, "POST", f"/groups/{i['group']}/properties/{i['property']}"))
+        both("update_property", "PUT /properties/{id}",
+             lambda t, i: call(t, "PUT", f"/properties/{i['property']}",
+                               {"property": {"content": {"description": "updated"}}}),
+             equal=("data.type",))
+        both("list_properties", "GET /properties (items compared: the Lab holds one)",
+             lambda t, i: call(t, "GET", "/properties?pagination[limit]=1"),
+             consumed=("data", "data.0.id", "data.0.attributes.title"))
+        both("get_property", "GET /properties/{id}",
+             lambda t, i: call(t, "GET", f"/properties/{i['property']}"),
+             consumed=("data.id", "data.attributes.title"), equal=("data.type",))
+        both("create_property", "POST /properties without title (validation error)",
+             lambda t, i: call(t, "POST", "/properties", {"property": {"currency": "EUR"}}),
+             error_fields=("errors.code",))
+
+        lab_x, live_x = both(
+            "create_room_type", "POST /room_types (mapper.room_to_channex shape)",
+            lambda t, i: call(t, "POST", "/room_types", {"room_type": {
+                "title": f"{title} room", "property_id": i["property"], "count_of_rooms": 1,
+                "occ_adults": 2, "occ_children": 0, "occ_infants": 0, "default_occupancy": 2,
+            }}),
+            consumed=("data.id",), equal=("data.type", "data.attributes.title"),
+        )
+        remember("room", lab_x, live_x, "room_types")
+        both("update_room_type", "PUT /room_types/{id}",
+             lambda t, i: call(t, "PUT", f"/room_types/{i['room']}",
+                               {"room_type": {"title": f"{title} room 2"}}),
+             equal=("data.type", "data.attributes.title"))
+
+        lab_x, live_x = both(
+            "create_tax", "POST /taxes (IVA percent)",
+            lambda t, i: call(t, "POST", "/taxes", {"tax": {
+                "title": f"{title} IVA 10%", "property_id": i["property"], "rate": "10.00",
+                "type": "tax", "logic": "percent", "is_inclusive": True,
+            }}),
+            consumed=("data.id",), equal=("data.type",),
+        )
+        remember("tax", lab_x, live_x, "taxes")
+        lab_x, live_x = both(
+            "create_tax_set", "POST /tax_sets",
+            lambda t, i: call(t, "POST", "/tax_sets", {"tax_set": {
+                "title": f"{title} IVA 10%", "property_id": i["property"], "currency": "EUR",
+                "taxes": [{"id": i["tax"]}],
+            }}),
+            consumed=("data.id",), equal=("data.type",),
+        )
+        remember("tax_set", lab_x, live_x, "tax_sets")
+        both("list_tax_sets", "GET /tax_sets?filter[property_id]",
+             lambda t, i: call(t, "GET", f"/tax_sets?filter[property_id]={i['property']}"),
+             consumed=("data",))
+
+        rate_plan = {
+            "title": f"{title} rate", "currency": "EUR", "sell_mode": "per_room",
+            "options": [{"occupancy": 2, "is_primary": True, "rate": 10000}],
+            "cancellation_policy_logic": "free", "cancellation_policy_deadline": 0,
+            "cancellation_policy_deadline_type": "hours",
+            "cancellation_policy_mode": "no_charge", "cancellation_policy_penalty": "0",
+            "guarantee_payment_policy": "none",
+        }
+        lab_x, live_x = both(
+            "create_rate_plan", "POST /rate_plans (mapper.rate_plan_to_channex shape)",
+            lambda t, i: call(t, "POST", "/rate_plans", {"rate_plan": {
+                **rate_plan, "property_id": i["property"], "room_type_id": i["room"]}}),
+            consumed=("data.id",), equal=("data.type", "data.attributes.title"),
+        )
+        remember("rate_plan", lab_x, live_x, "rate_plans")
+        both("get_rate_plan", "GET /rate_plans/{id}",
+             lambda t, i: call(t, "GET", f"/rate_plans/{i['rate_plan']}"),
+             consumed=("data.id", "data.attributes.options"), equal=("data.type",))
+        both("update_rate_plan", "PUT /rate_plans/{id} (price of the existing occupancy)",
+             lambda t, i: call(t, "PUT", f"/rate_plans/{i['rate_plan']}", {"rate_plan": {
+                 "options": [{"occupancy": 2, "is_primary": True, "rate": 12000}]}}),
+             equal=("data.type",))
+        both("get_rate_plan", "GET /rate_plans/{unknown} (error)",
+             lambda t, i: call(t, "GET", f"/rate_plans/{uuid.uuid4()}"),
+             error_fields=CHANNEX_ERROR)
+
+        both("push_availability", "POST /availability",
+             lambda t, i: call(t, "POST", "/availability", {"values": [{
+                 "property_id": i["property"], "room_type_id": i["room"],
+                 "date_from": day.isoformat(), "date_to": day.isoformat(), "availability": 1,
+             }]}))
+        both("push_restrictions", "POST /restrictions",
+             lambda t, i: call(t, "POST", "/restrictions", {"values": [{
+                 "property_id": i["property"], "rate_plan_id": i["rate_plan"],
+                 "date_from": day.isoformat(), "date_to": day.isoformat(),
+                 "stop_sell": False, "rate": 11000,
+             }]}))
+        both("get_availability", "GET /availability?filter[property_id]&filter[date]",
+             lambda t, i: call(t, "GET", (
+                 f"/availability?filter[property_id]={i['property']}"
+                 f"&filter[date][gte]={day.isoformat()}&filter[date][lte]={day.isoformat()}")))
+
+        hotel_policy = {
+            "title": f"{title} policy", "currency": "EUR", "is_adults_only": False,
+            "checkin_from_time": "15:00", "checkin_to_time": "23:00",
+            "checkout_from_time": "07:00", "checkout_to_time": "10:00",
+            "internet_access_type": "wifi", "internet_access_cost": None,
+            "internet_access_coverage": "entire_property", "parking_type": "none",
+            "parking_reservation": "not_available", "parking_is_private": False,
+            "pets_policy": "not_allowed", "pets_non_refundable_fee": "0.00",
+            "pets_refundable_deposit": "0.00", "smoking_policy": "no_smoking",
+            "max_count_of_guests": 2,
+        }
+        lab_x, live_x = both(
+            "create_hotel_policy", "POST /hotel_policies (mapper.hotel_policy_to_channex)",
+            lambda t, i: call(t, "POST", "/hotel_policies", {"hotel_policy": {
+                **hotel_policy, "property_id": i["property"]}}),
+            consumed=("data.id",), equal=("data.type",),
+        )
+        remember("hotel_policy", lab_x, live_x, "hotel_policies")
+        both("update_hotel_policy", "PUT /hotel_policies/{id}",
+             lambda t, i: call(t, "PUT", f"/hotel_policies/{i['hotel_policy']}",
+                               {"hotel_policy": {**hotel_policy, "property_id": i["property"],
+                                                 "checkout_to_time": "11:00"}}),
+             equal=("data.type",))
+
+        # mapper.cancellation_policy_to_channex always answers "policy_unsupported" on api
+        # main, so the API sends none: this payload uses the values found on staging.
+        cancellation = {
+            "title": f"{title} cancellation", "cancellation_policy_logic": "deadline",
+            "cancellation_policy_mode": "nights", "cancellation_policy_deadline": 48,
+            "cancellation_policy_deadline_type": "hours", "cancellation_policy_penalty": 1,
+            "guarantee_payment_policy": "none", "currency": "EUR",
+        }
+        lab_x, live_x = both(
+            "create_cancellation_policy", "POST /cancellation_policies",
+            lambda t, i: call(t, "POST", "/cancellation_policies", {"cancellation_policy": {
+                **cancellation, "property_id": i["property"]}}),
+            consumed=("data.id",), equal=("data.type",),
+        )
+        remember("cancellation_policy", lab_x, live_x, "cancellation_policies")
+        both("update_cancellation_policy", "PUT /cancellation_policies/{id}",
+             lambda t, i: call(t, "PUT", f"/cancellation_policies/{i['cancellation_policy']}",
+                               {"cancellation_policy": {**cancellation,
+                                                        "property_id": i["property"],
+                                                        "title": f"{title} cancellation 2"}}),
+             equal=("data.type",))
+
+        both("list_message_threads", "GET /message_threads (own property, empty)",
+             lambda t, i: call(t, "GET", (
+                 f"/message_threads?filter[property_id]={i['property']}"
+                 "&pagination[page]=1&pagination[limit]=10")),
+             consumed=("data", "meta"),
+             forbidden_live="staging answers 403 forbidden to this API key (messaging is not "
+                            "enabled for it): the list shape cannot be compared")
+        both("get_message_thread", "GET /message_threads/{unknown} (error)",
+             lambda t, i: call(t, "GET", f"/message_threads/{uuid.uuid4()}"),
+             error_fields=CHANNEX_ERROR)
+        both("list_thread_messages", "GET /message_threads/{unknown}/messages",
+             lambda t, i: call(t, "GET", (
+                 f"/message_threads/{uuid.uuid4()}/messages"
+                 "?pagination[page]=1&pagination[limit]=20")))
+        both("booking_revision_feed", "GET /booking_revisions/feed (own property, empty)",
+             lambda t, i: call(t, "GET",
+                               f"/booking_revisions/feed?filter[property_id]={i['property']}"),
+             consumed=("data", "meta"))
+        both("get_booking_revision", "GET /booking_revisions/{unknown} (error)",
+             lambda t, i: call(t, "GET", f"/booking_revisions/{uuid.uuid4()}"),
+             error_fields=CHANNEX_ERROR)
+        both("get_channel", "GET /channels/{unknown} (error)",
+             lambda t, i: call(t, "GET", f"/channels/{uuid.uuid4()}"),
+             error_fields=CHANNEX_ERROR)
+        both("airbnb_connection_link", "POST /meta/airbnb/connection_link (own group/property)",
+             lambda t, i: call(t, "POST", "/meta/airbnb/connection_link", {"connection_link": {
+                 "group_id": i["group"], "properties": [i["property"]],
+                 "redirect_uri": "https://plab-verify.example.invalid/ok",
+                 "failure_redirect_uri": "https://plab-verify.example.invalid/ko",
+             }}))
+        both("create_one_time_token", "POST /auth/one_time_token (own property)",
+             lambda t, i: call(t, "POST", "/auth/one_time_token", {"one_time_token": {
+                 "property_id": i["property"], "group_id": i["group"],
+                 "username": "plab-verify"}}))
+        both("list_properties", "request without user-api-key (error)",
+             lambda t, i: Target.request(t, "GET", "/properties"))
+
+        both("delete_rate_plan", "DELETE /rate_plans/{id}",
+             lambda t, i: call(t, "DELETE", f"/rate_plans/{i['rate_plan']}"),
+             equal=("meta.message",))
+        created[:] = [c for c in created if c != ("rate_plans", ids["live"]["rate_plan"])]
+    finally:
+        cleanup_notes = channex_cleanup(live, key, created)
+        results.append(Comparison("channex", "cleanup", "delete PLAB-VERIFY- objects",
+                                  "match" if not cleanup_notes else "differs",
+                                  differences=cleanup_notes))
+
+    for operation, reason in (
+        ("send_message", "threads come only from OTA bookings; writing to existing threads "
+                         "is forbidden by STA-51"),
+        ("close_thread", "same: no thread owned by the verification"),
+        ("mark_no_reply", "same: no thread owned by the verification"),
+        ("ack_booking_revision", "no booking revision owned by the verification; acking "
+                                 "existing revisions would change staging state"),
+        ("test_channel_connection", "probes a real OTA hotel id (Booking.com, Expedia, Agoda): "
+                                    "outside synthetic data"),
+        ("channel_mapping_details", "probes a real OTA hotel id: outside synthetic data"),
+        ("channel_connection_details", "probes a real OTA hotel id: outside synthetic data"),
+        ("create_channel", "creates an OTA connection: forbidden by STA-51"),
+        ("activate_channel", "activates an OTA channel: forbidden by STA-51"),
+        ("airbnb_listings", "needs an authorised Airbnb account"),
+        ("map_airbnb_listing", "needs an authorised Airbnb account"),
+        ("list_channels", "would read existing (non-synthetic) channels; only the 404 shape of "
+                          "get_channel is compared"),
+    ):
+        results.append(Comparison("channex", operation, "-", "not_verified", notes=[reason]))
+    return results
+
+
+#: Deletion order. Taxes and tax sets are not deleted one by one: a tax set used as the
+#: property's default refuses deletion (422) and, once the property is deleted, both go with it
+#: (a later DELETE answers 403). Measured on staging on 2026-12-23.
+CHANNEX_DELETE_ORDER = ("rate_plans", "cancellation_policies", "hotel_policies", "room_types",
+                        "properties", "groups")
+CHANNEX_SWEEP = ("properties", "groups", "room_types", "rate_plans", "taxes", "tax_sets",
+                 "hotel_policies", "cancellation_policies")
+
+
+def channex_list(live: Target, headers: dict[str, str], kind: str) -> list[dict[str, Any]]:
+    items: list[dict[str, Any]] = []
+    for page in range(1, 50):
+        listing = live.request("GET", f"/{kind}?pagination[limit]=100&pagination[page]={page}",
+                               headers=headers)
+        data = (listing.body or {}).get("data", []) if isinstance(listing.body, dict) else []
+        items.extend(data if isinstance(data, list) else [])
+        if not isinstance(data, list) or len(data) < 100:
+            break
+    return items
+
+
+def channex_cleanup(live: Target, key: str, created: list[tuple[str, str]]) -> list[str]:
+    """Delete the objects of this run, then sweep every ``PLAB-VERIFY-`` leftover (all pages).
+
+    Returns the problems found (an empty list means staging holds no verification object)."""
+    headers = {"user-api-key": key}
+    problems: list[str] = []
+    for kind in CHANNEX_DELETE_ORDER:
+        for created_kind, object_id in created:
+            if created_kind != kind:
+                continue
+            response = live.request("DELETE", f"/{kind}/{object_id}", headers=headers)
+            if response.status not in (200, 204, 404):
+                problems.append(f"DELETE /{kind}/<id>: {response.status} "
+                                f"{redact(response.text)[:200]}")
+    for attempt in range(2):
+        leftovers = {
+            kind: [i for i in channex_list(live, headers, kind)
+                   if str(pick(i, "attributes.title")).startswith(PREFIX)]
+            for kind in CHANNEX_SWEEP
+        }
+        leftovers = {kind: items for kind, items in leftovers.items() if items}
+        if not leftovers or attempt:
+            break
+        for kind in CHANNEX_DELETE_ORDER:
+            for item in leftovers.get(kind, []):
+                live.request("DELETE", f"/{kind}/{item['id']}", headers=headers)
+    for kind, items in leftovers.items():
+        problems.append(f"{len(items)} {kind} with prefix {PREFIX} still on staging")
+    return problems
+
+
+# -- Alloggiati -------------------------------------------------------------------------------
+
+SOAP11 = "http://schemas.xmlsoap.org/soap/envelope/"
+
+
+def alloggiati_envelope(operation: str, fields: dict[str, Any]) -> str:
+    guard_alloggiati_operation(operation)
+
+    def render(name: str, value: Any) -> str:
+        if isinstance(value, list):
+            inner = "".join(f"<a:string>{escape(v)}</a:string>" for v in value)
+            return f"<a:{name}>{inner}</a:{name}>"
+        return f"<a:{name}>{escape(str(value))}</a:{name}>"
+
+    body = "".join(render(name, value) for name, value in fields.items())
+    return (
+        f'<?xml version="1.0" encoding="utf-8"?>'
+        f'<soap:Envelope xmlns:soap="{SOAP11}" xmlns:a="AlloggiatiService">'
+        f"<soap:Body><a:{operation}>{body}</a:{operation}></soap:Body></soap:Envelope>"
+    )
+
+
+def escape(value: str) -> str:
+    return value.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+
+
+def synthetic_record(arrival: date, *, surname: str = "PLABVERIFY", length: int = 168) -> str:
+    """One invented foreign guest (type 16, passport), official 168-character layout."""
+    record = "".join((
+        "16", arrival.strftime("%d/%m/%Y"), "01", surname.ljust(50), "SINTETICO".ljust(30),
+        "1", "01/01/1990", " " * 9, "  ", "100000216", "100000216", "PASOR",
+        "PLAB0000001".ljust(20), "100000216",
+    ))
+    assert len(record) == 168, len(record)
+    return record[:length]
+
+
+def run_alloggiati(
+    env: dict[str, str], run_id: str, lab: Target, live: Target
+) -> list[Comparison]:
+    user, password, wskey = (env["ALLOGGIATI_UTENTE"], env["ALLOGGIATI_PASSWORD"],
+                             env["ALLOGGIATI_WSKEY"])
+    secrets = [user, password, wskey]
+    results: list[Comparison] = []
+    tokens: dict[str, str] = {}
+
+    def call(target: Target, operation: str, fields: dict[str, Any]) -> Exchange:
+        envelope = alloggiati_envelope(operation, fields)  # guard: allowed operations only
+        return target.request("POST", "", headers={
+            "content-type": "text/xml; charset=utf-8",
+            "soapaction": f'"AlloggiatiService/{operation}"',
+        }, content=envelope.encode("utf-8"))
+
+    def both(operation: str, step: str, fields: Callable[[str], dict[str, Any]],
+             equal: tuple[str, ...] = ()) -> tuple[Exchange, Exchange]:
+        lab_x = call(lab, operation, fields("lab"))
+        live_x = call(live, operation, fields("live"))
+        comparison = compare_soap(operation, step, lab_x, live_x, equal=equal)
+        comparison.differences = [redact(d, secrets + list(tokens.values()))
+                                  for d in comparison.differences]
+        results.append(comparison)
+        return lab_x, live_x
+
+    lab_x, live_x = both(
+        "GenerateToken", "GenerateToken with the test account",
+        lambda side: {"Utente": user, "Password": password, "WsKey": wskey},
+        equal=("esito", "ErroreCod"),
+    )
+    tokens["lab"] = local_value(lab_x.text, "token") or ""
+    tokens["live"] = local_value(live_x.text, "token") or ""
+    if not tokens["live"]:
+        results.append(Comparison("alloggiati", "GenerateToken", "token", "differs",
+                                  differences=["no token from the live service: stopping"]))
+        return results
+
+    def auth(side: str) -> dict[str, str]:
+        return {"Utente": user, "token": tokens[side]}
+
+    both("Authentication_Test", "valid token", auth, equal=("esito", "ErroreCod"))
+    both("Authentication_Test", "invalid token (error)",
+         lambda side: {"Utente": user, "token": "PLABVERIFYINVALIDTOKEN"},
+         equal=("esito", "ErroreCod", "ErroreDes"))
+
+    today = datetime.now(UTC).date()
+    both("Test", "one invented guest, valid record",
+         lambda side: {**auth(side), "ElencoSchedine": [synthetic_record(today)]},
+         equal=("esito", "ErroreCod", "SchedineValide"))
+    both("Test", "record of 160 characters (format error)",
+         lambda side: {**auth(side), "ElencoSchedine": [synthetic_record(today, length=160)]},
+         equal=("esito", "ErroreCod", "SchedineValide"))
+    both("Test", "arrival date in the future (field error)",
+         lambda side: {**auth(side),
+                       "ElencoSchedine": [synthetic_record(today + timedelta(days=30))]},
+         equal=("esito", "ErroreCod", "SchedineValide"))
+    both("Test", "invalid token (error)",
+         lambda side: {"Utente": user, "token": "PLABVERIFYINVALIDTOKEN",
+                       "ElencoSchedine": [synthetic_record(today)]},
+         equal=("esito", "ErroreCod", "SchedineValide"))
+
+    for table in ("Tipi_Documento", "Tipi_Alloggiato", "TipoErrore", "Luoghi"):
+        lab_x, live_x = both("Tabella", f"Tabella {table} (structure)",
+                             lambda side, t=table: {**auth(side), "tipo": t},
+                             equal=("esito", "ErroreCod"))
+        results.append(compare_table(table, lab_x, live_x))
+    both("Tabella", "Tabella with invalid token (error)",
+         lambda side: {"Utente": user, "token": "PLABVERIFYINVALIDTOKEN", "tipo": "Tipi_Documento"},
+         equal=("esito", "ErroreCod"))
+    results.append(Comparison(
+        "alloggiati", "Tabella", "Tabella ListaAppartamenti", "not_verified",
+        notes=["returns the real apartments of the account: not synthetic data"]))
+    for operation, reason in (
+        ("GestioneAppartamenti_Test", "outside the closed list of STA-51"),
+        ("GestioneAppartamenti_FileUnico_Test", "outside the closed list of STA-51"),
+        ("Send", "forbidden by STA-51: never called, not implemented in this client"),
+        ("GestioneAppartamenti_Send", "forbidden (a Send variant)"),
+        ("GestioneAppartamenti_FileUnico_Send", "forbidden (a Send variant)"),
+        ("Ricevuta", "forbidden by STA-51: never called, not implemented in this client"),
+        ("GestioneAppartamenti_AggiungiAppartamento", "writes on the real account"),
+        ("GestioneAppartamenti_DisabilitaAppartamento", "writes on the real account"),
+    ):
+        results.append(Comparison("alloggiati", operation, "-", "not_verified", notes=[reason]))
+    return results
+
+
+def table_rows(text: str) -> list[list[str]]:
+    csv_text = local_value(text, "CSV") or ""
+    return [line.split(";") for line in csv_text.splitlines() if line.strip()]
+
+
+def compare_table(table: str, lab: Exchange, live: Exchange) -> Comparison:
+    """Header, row count and first-column codes of a Tabella CSV, Lab against live."""
+    result = Comparison("alloggiati", "Tabella", f"Tabella {table} (content)", "match",
+                        lab.status, live.status)
+    lab_rows, live_rows = table_rows(lab.text), table_rows(live.text)
+    if not live_rows:
+        result.verdict = "differs"
+        result.differences.append("live CSV empty")
+        return result
+    if lab_rows[:1] != live_rows[:1]:
+        result.differences.append(f"header: Lab {lab_rows[:1]}, live {live_rows[:1]}")
+    lab_codes = {row[0] for row in lab_rows[1:]}
+    live_codes = {row[0] for row in live_rows[1:]}
+    result.notes.append(f"rows: Lab {len(lab_rows) - 1}, live {len(live_rows) - 1}")
+    missing, extra = sorted(live_codes - lab_codes), sorted(lab_codes - live_codes)
+    if missing:
+        result.differences.append(f"{len(missing)} codes only live, e.g. {missing[:8]}")
+    if extra:
+        result.differences.append(f"{len(extra)} codes only in the Lab, e.g. {extra[:8]}")
+    lab_by_code = {row[0]: row for row in lab_rows[1:]}
+    changed = [row[0] for row in live_rows[1:] if row[0] in lab_by_code
+               and [c.strip() for c in lab_by_code[row[0]]] != [c.strip() for c in row]]
+    if changed:
+        result.differences.append(f"{len(changed)} rows differ, e.g. {changed[:8]}")
+    if result.differences:
+        result.verdict = "differs"
+    return result
+
+
+# -- Main -------------------------------------------------------------------------------------
+
+RUNNERS = {"stripe": run_stripe, "channex": run_channex, "alloggiati": run_alloggiati}
+LIVE_BASES: dict[str, Callable[[dict[str, str]], str]] = {
+    "stripe": lambda env: STRIPE_BASE,
+    "channex": lambda env: env["CHANNEX_BASE_URL"],
+    "alloggiati": lambda env: ALLOGGIATI_URL,
+}
+LAB_BASES = {"stripe": "/stripe/v1", "channex": "/channex/api/v1",
+             "alloggiati": "/alloggiati/service.asmx"}
+
+
+def operation_verdicts(results: list[Comparison]) -> dict[tuple[str, str], str]:
+    """Per operation: ``match`` when every compared step matches, ``differs`` when one does not,
+    ``not_verified`` when no step was compared."""
+    verdicts: dict[tuple[str, str], str] = {}
+    for r in results:
+        key = (r.provider, r.operation)
+        current = verdicts.get(key)
+        if r.verdict == "differs" or current == "differs":
+            verdicts[key] = "differs"
+        elif r.verdict == "match" or current == "match":
+            verdicts[key] = "match"
+        else:
+            verdicts[key] = "not_verified"
+    return verdicts
+
+
+def markdown(results: list[Comparison], run_id: str, started: str) -> str:
+    lines = [f"# Provider Lab ↔ test environments ({started}, run {run_id})", "",
+             "## Summary per operation", "", "| Provider | Operation | Verdict |", "|---|---|---|"]
+    lines += [f"| {provider} | {operation} | {verdict} |"
+              for (provider, operation), verdict in operation_verdicts(results).items()]
+    lines.append("")
+    for provider in dict.fromkeys(r.provider for r in results):
+        lines += [f"## {provider}", "",
+                  "| Operation | Step | Verdict | Status Lab/live | Details |",
+                  "|---|---|---|---|---|"]
+        for r in (r for r in results if r.provider == provider):
+            details = "; ".join(r.differences + r.notes).replace("|", "\\|") or "—"
+            status = (f"{r.lab_status}/{r.live_status}" if r.lab_status is not None else "—")
+            lines.append(f"| {r.operation} | {r.step} | {r.verdict} | {status} | "
+                         f"{details[:600]} |")
+        lines.append("")
+    return "\n".join(lines)
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    parser.add_argument("--live", action="store_true",
+                        help="actually call the test environments (otherwise: plan only)")
+    parser.add_argument("--env-file", action="append", type=Path, default=[],
+                        help="dotenv file(s) with the credentials; later files win")
+    parser.add_argument("--providers", default="stripe,channex,alloggiati")
+    parser.add_argument("--out", type=Path, help="directory for results.json and report.md")
+    args = parser.parse_args(argv)
+    providers = [p.strip() for p in args.providers.split(",") if p.strip()]
+    unknown = [p for p in providers if p not in RUNNERS]
+    if unknown:
+        parser.error(f"unknown providers: {unknown}")
+
+    if not args.live:
+        print("Plan only (no network call). Pass --live to compare with the test environments.")
+        for provider in providers:
+            print(f"- {provider}: needs {', '.join(PROVIDER_VARIABLES[provider])}")
+        return 0
+
+    env = {**read_env_files(args.env_file), **{
+        k: v for k, v in os.environ.items() if k in sum(PROVIDER_VARIABLES.values(), ())}}
+    missing = {p: [v for v in PROVIDER_VARIABLES[p] if not env.get(v)] for p in providers}
+    missing = {p: v for p, v in missing.items() if v}
+    if missing:
+        print(f"Missing variables, nothing called: {missing}", file=sys.stderr)
+        return 2
+    try:
+        for provider in providers:
+            GUARDS[provider](env)
+    except GuardError as error:
+        print(f"Guard: {error}", file=sys.stderr)
+        return 2
+
+    run_id = datetime.now(UTC).strftime("%Y%m%d%H%M%S")
+    started = datetime.now(UTC).isoformat(timespec="seconds")
+    results: list[Comparison] = []
+    with lab_client() as lab_http, live_client() as live_http:
+        for provider in providers:
+            lab = Target("lab", lab_http, LAB_BASES[provider])
+            live = Target("live", live_http, LIVE_BASES[provider](env))
+            try:
+                results.extend(RUNNERS[provider](env, run_id, lab, live))
+            except GuardError as error:
+                print(f"Guard: {error}", file=sys.stderr)
+                return 2
+            except Exception as error:  # report the failure, keep the other providers
+                results.append(Comparison(provider, "run", "-", "differs",
+                                          differences=[redact(f"{type(error).__name__}: "
+                                                              f"{error}")[:400]]))
+
+    secrets = [env.get(v, "") for vs in PROVIDER_VARIABLES.values() for v in vs]
+    report = redact(markdown(results, run_id, started), secrets)
+    payload = redact(json.dumps({"run": run_id, "started": started,
+                                 "stripe_api_version": STRIPE_API_VERSION,
+                                 "operations": {f"{p}.{o}": v for (p, o), v
+                                                in operation_verdicts(results).items()},
+                                 "results": [asdict(r) for r in results]}, indent=1), secrets)
+    if args.out:
+        args.out.mkdir(parents=True, exist_ok=True)
+        (args.out / "results.json").write_text(payload, encoding="utf-8")
+        (args.out / "report.md").write_text(report, encoding="utf-8")
+    print(report)
+    compared = [r for r in results if r.verdict != "not_verified"]
+    return 0 if all(r.verdict == "match" for r in compared) else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

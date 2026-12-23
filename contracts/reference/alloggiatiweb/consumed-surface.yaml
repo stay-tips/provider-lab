@@ -11,6 +11,7 @@ sources:
     - ../../../docs/alloggiati-web/stati.csv
     - ../../../docs/alloggiati-web/documenti.csv
     - ../../../docs/alloggiati-web/tipo_alloggiato.csv
+    - ../../../docs/alloggiati-web/tipo_errore.csv   # Tabella TipoErrore, live service 2026-12-23
   consumer_code:
     - ../api/integrations/compliance/alloggiati/client.py
   # Official WSDL pinned in the Lab: source, origin, date and SHA-256 in wsdl/sources.json.
@@ -39,22 +40,47 @@ record_layouts:
   validation_error_codes:
     invalid_length: "11"
     invalid_field: "12"
+    invalid_token: "9"       # ERRORE_AUTENTICAZIONE, verified 2026-12-23
+  arrival_date: "today or yesterday (Italian date), else 12 'Data di Arrivo Errata' (verified 2026-12-23)"
 tables:
   separator: ";"
   available: [Luoghi, Tipi_Documento, Tipi_Alloggiato, TipoErrore, ListaAppartamenti]
 receipts:
   format: PDF
   availability: previous 30 days, excluding current day
+# Comparison with the live service (STA-51): scripts/verify_live.py --live. Alloggiati has no
+# separate test environment: the run used the test account on the real portal and only the
+# closed list GenerateToken, Authentication_Test, Test (dry run, records nothing) and Tabella,
+# with invented guests. Send and Ricevuta were never called and are not implemented in the
+# verification client. Compared: HTTP status, SOAP envelope (namespace-qualified element paths),
+# esito/ErroreCod/ErroreDes, SchedineValide, and the Tabella CSV (header, codes, rows).
+verification:
+  script: scripts/verify_live.py
+  runs:
+    - date: "2026-12-23"
+      run: "20261223202231"
+      environment: "AlloggiatiWeb production portal, test account, SOAP 1.1"
+      provider_api_version: "WSDL sha256 36d5279a0577f0b116ac74f6664246532685bc0178b1d6c6a1f7926c11235cab (no published version)"
+      report: "STA-51 document verifica-ambienti-prova"
 operations:
-  - { id: generate_token, soap_action: AlloggiatiService/GenerateToken }
-  - { id: authentication_test, soap_action: AlloggiatiService/Authentication_Test }
-  - { id: test_records, soap_action: AlloggiatiService/Test }
-  - { id: test_apartment_records, soap_action: AlloggiatiService/GestioneAppartamenti_Test }
-  - { id: test_apartment_file, soap_action: AlloggiatiService/GestioneAppartamenti_FileUnico_Test }
-  - { id: send_records, soap_action: AlloggiatiService/Send }
-  - { id: send_apartment_records, soap_action: AlloggiatiService/GestioneAppartamenti_Send }
-  - { id: send_apartment_file, soap_action: AlloggiatiService/GestioneAppartamenti_FileUnico_Send }
-  - { id: download_table, soap_action: AlloggiatiService/Tabella }
-  - { id: get_receipt, soap_action: AlloggiatiService/Ricevuta }
-  - { id: register_apartment, soap_action: AlloggiatiService/GestioneAppartamenti_AggiungiAppartamento }
-  - { id: disable_apartment, soap_action: AlloggiatiService/GestioneAppartamenti_DisabilitaAppartamento }
+  - { id: generate_token, soap_action: AlloggiatiService/GenerateToken, status: verified, verified_on: "2026-12-23" }
+  - { id: authentication_test, soap_action: AlloggiatiService/Authentication_Test, status: verified, verified_on: "2026-12-23" }
+  - { id: test_records, soap_action: AlloggiatiService/Test, status: verified, verified_on: "2026-12-23" }
+  - { id: test_apartment_records, soap_action: AlloggiatiService/GestioneAppartamenti_Test, status: implemented,
+      verification: "2026-12-23: not verified, outside the closed list of operations allowed by STA-51" }
+  - { id: test_apartment_file, soap_action: AlloggiatiService/GestioneAppartamenti_FileUnico_Test, status: implemented,
+      verification: "2026-12-23: not verified, outside the closed list of operations allowed by STA-51" }
+  - { id: send_records, soap_action: AlloggiatiService/Send, status: implemented,
+      verification: "never called against the real service (forbidden)" }
+  - { id: send_apartment_records, soap_action: AlloggiatiService/GestioneAppartamenti_Send, status: implemented,
+      verification: "never called against the real service (forbidden)" }
+  - { id: send_apartment_file, soap_action: AlloggiatiService/GestioneAppartamenti_FileUnico_Send, status: implemented,
+      verification: "never called against the real service (forbidden)" }
+  - { id: download_table, soap_action: AlloggiatiService/Tabella, status: verified, verified_on: "2026-12-23",
+      note: "Luoghi, Tipi_Documento, Tipi_Alloggiato, TipoErrore compared; ListaAppartamenti not (real data)" }
+  - { id: get_receipt, soap_action: AlloggiatiService/Ricevuta, status: implemented,
+      verification: "never called against the real service (forbidden)" }
+  - { id: register_apartment, soap_action: AlloggiatiService/GestioneAppartamenti_AggiungiAppartamento, status: implemented,
+      verification: "2026-12-23: not verified, writes on the real account" }
+  - { id: disable_apartment, soap_action: AlloggiatiService/GestioneAppartamenti_DisabilitaAppartamento, status: implemented,
+      verification: "2026-12-23: not verified, writes on the real account" }

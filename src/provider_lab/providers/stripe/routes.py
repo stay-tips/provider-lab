@@ -9,6 +9,23 @@ from provider_lab.provider_gateway.helpers import apply_fault, auth_error, recor
 from provider_lab.provider_gateway.traffic import TrafficCapture
 from provider_lab.runtime import Runtime
 
+#: The Stripe API version the Lab answers as: the one stripe-python 14.4.0 (the SDK in the API's
+#: ``requirements.lock``) sends by default. The API should pin the same ``stripe.api_version``.
+STRIPE_API_VERSION = "2026-02-25.clover"
+
+
+def version_error(requested: str) -> dict[str, Any]:
+    return {
+        "error": {
+            "type": "invalid_request_error",
+            "code": "api_version_mismatch",
+            "message": (
+                f"Provider Lab simulates Stripe API version {STRIPE_API_VERSION}; "
+                f"the request asked for {requested}."
+            ),
+        }
+    }
+
 
 def create_router(runtime: Runtime) -> APIRouter:
     router = APIRouter(prefix="/stripe/v1", tags=["Stripe"])
@@ -37,6 +54,24 @@ def create_router(runtime: Runtime) -> APIRouter:
                     }
                 },
             )
+        requested_version = request.headers.get("stripe-version")
+        if requested_version and requested_version != STRIPE_API_VERSION:
+            # Real Stripe would honour any valid version; the Lab refuses, so that a drifting
+            # SDK or pin in the API fails loudly against a surface modelled on one version.
+            response = await record_json(
+                runtime,
+                request,
+                capture,
+                provider="stripe",
+                operation=operation,
+                body=version_error(requested_version),
+                status=400,
+                request_body=None,
+                fault_rule_id=None,
+                attempt_number=1,
+            )
+            response.headers["Stripe-Version"] = STRIPE_API_VERSION
+            return response
         early, rule_id, attempt = await apply_fault(
             runtime,
             request,
@@ -47,7 +82,7 @@ def create_router(runtime: Runtime) -> APIRouter:
         if early is not None:
             return early
         body, status, request_body = await action()
-        return await record_json(
+        response = await record_json(
             runtime,
             request,
             capture,
@@ -59,6 +94,8 @@ def create_router(runtime: Runtime) -> APIRouter:
             fault_rule_id=rule_id,
             attempt_number=attempt,
         )
+        response.headers["Stripe-Version"] = STRIPE_API_VERSION
+        return response
 
     def stripe_id(prefix: str) -> str:
         return runtime.state.next_id(prefix).replace("-", "_", 1)
@@ -70,6 +107,7 @@ def create_router(runtime: Runtime) -> APIRouter:
         resource: str,
         prefix: str,
         build: Callable[[str, dict[str, Any]], dict[str, Any]],
+        validate: Callable[[dict[str, Any]], tuple[dict[str, Any], int] | None] | None = None,
     ) -> Response:
         async def action() -> tuple[Any, int, Any]:
             payload = await form(request)
@@ -80,6 +118,9 @@ def create_router(runtime: Runtime) -> APIRouter:
                 if cache_key and cache_key in resources["idempotency"]:
                     existing_id = resources["idempotency"][cache_key]
                     return resources[resource][existing_id], 200, payload
+                refused = validate(payload) if validate else None
+                if refused is not None:
+                    return refused[0], refused[1], payload
                 resource_id = stripe_id(prefix)
                 created = build(resource_id, payload)
                 resources[resource][resource_id] = created
@@ -228,6 +269,75 @@ def create_router(runtime: Runtime) -> APIRouter:
             resource="transfers",
             prefix="tr",
             build=build,
+        )
+
+    def refund_metadata(payload: dict[str, Any]) -> dict[str, Any]:
+        return {
+            key.removeprefix("metadata[").removesuffix("]"): value
+            for key, value in payload.items()
+            if key.startswith("metadata[")
+        }
+
+    def invalid_request(code: str, message: str, param: str | None = None) -> dict[str, Any]:
+        error = {"type": "invalid_request_error", "code": code, "message": message}
+        if param:
+            error["param"] = param
+        return {"error": error}
+
+    @router.post("/refunds")
+    async def create_refund(request: Request) -> Response:
+        """``Refund.create`` on a PaymentIntent: full or partial, never above what was received."""
+
+        def unrefunded(intent: dict[str, Any]) -> int:
+            return intent.get("amount_received", 0) - intent.get("amount_refunded", 0)
+
+        def validate(payload: dict[str, Any]) -> tuple[dict[str, Any], int] | None:
+            intent_id = payload.get("payment_intent")
+            if not intent_id:
+                message = "One of the following params should be provided: charge, payment_intent."
+                return invalid_request("parameter_missing", message, "payment_intent"), 400
+            intent = runtime.state.resources["stripe"]["payment_intents"].get(intent_id)
+            if intent is None:
+                message = f"No such payment_intent: '{intent_id}'"
+                return invalid_request("resource_missing", message, "payment_intent"), 404
+            remaining = unrefunded(intent)
+            if intent.get("status") != "succeeded" or remaining <= 0:
+                message = f"PaymentIntent {intent_id} has no charge left to refund."
+                return invalid_request("charge_already_refunded", message), 400
+            amount = payload.get("amount")
+            if amount is not None and (not str(amount).isdigit() or int(amount) <= 0):
+                return invalid_request(
+                    "parameter_invalid_integer", "Invalid integer", "amount"
+                ), 400
+            if amount is not None and int(amount) > remaining:
+                message = (
+                    f"Refund amount ({amount}) is greater than unrefunded amount ({remaining})."
+                )
+                return invalid_request("amount_too_large", message, "amount"), 400
+            return None
+
+        def build(resource_id: str, payload: dict[str, Any]) -> dict[str, Any]:
+            intent = runtime.state.resources["stripe"]["payment_intents"][payload["payment_intent"]]
+            amount = int(payload.get("amount") or unrefunded(intent))
+            intent["amount_refunded"] = intent.get("amount_refunded", 0) + amount
+            return {
+                "id": resource_id,
+                "object": "refund",
+                "amount": amount,
+                "currency": intent.get("currency", "eur"),
+                "payment_intent": intent["id"],
+                "reason": payload.get("reason"),
+                "metadata": refund_metadata(payload),
+                "status": "succeeded",
+            }
+
+        return await create_idempotent(
+            request,
+            operation="create_refund",
+            resource="refunds",
+            prefix="re",
+            build=build,
+            validate=validate,
         )
 
     return router

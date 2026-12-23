@@ -1,25 +1,66 @@
-schema: stay-tips-consumer-contract/v1
+schema: stay-tips-consumer-contract/v2
 provider: stripe
 status: implemented
 base_path: /stripe/v1
+# The Lab answers with this Stripe-Version and refuses any other one. It is the version
+# stripe-python 14.4.0 (api requirements.lock) sends by default. The API does not set
+# stripe.api_version explicitly yet (api main 158cb40f3): pinning it there is an API change
+# tracked outside this repository (STA-12 (c)).
+api_version: "2026-02-25.clover"
 authentication:
   header: "Authorization: Bearer <STRIPE_PRIVATE_KEY>"
 request_content_type: application/x-www-form-urlencoded
 sources:
   consumer_code:
+    - ../api/payments/provider_clients.py
     - ../api/payments/setup_intent_service.py
-    - ../api/payments/payment_router.py
-    - ../api/payments/endpoints.py
-    - ../api/payments/schedule_job.py
     - ../api/payments/payout_stripe_connect.py
+    - ../api/bookings/booking_cancellation_service.py
+    - ../api/subscription/
+    - ../api/integrations/stripe_connect_service.py
+  official_spec: "https://github.com/stripe/openapi (not pinned in the Lab yet)"
+
+# status: implemented | verified | not_simulated (see contracts/reference/channex/consumed-surface.yaml)
 operations:
-  - { id: create_customer, sdk: Customer.create, method: POST, path: /customers }
-  - { id: create_setup_intent, sdk: SetupIntent.create, method: POST, path: /setup_intents }
-  - { id: create_payment_intent, sdk: PaymentIntent.create, method: POST, path: /payment_intents }
-  - { id: retrieve_payment_intent, sdk: PaymentIntent.retrieve, method: GET, path: "/payment_intents/{intent_id}" }
-  - { id: capture_payment_intent, sdk: PaymentIntent.capture, method: POST, path: "/payment_intents/{intent_id}/capture" }
-  - { id: cancel_payment_intent, sdk: PaymentIntent.cancel, method: POST, path: "/payment_intents/{intent_id}/cancel" }
-  - { id: create_transfer, sdk: Transfer.create, method: POST, path: /transfers }
+  - { id: create_customer, sdk: Customer.create, method: POST, path: /customers, status: implemented }
+  - { id: create_setup_intent, sdk: SetupIntent.create, method: POST, path: /setup_intents, status: implemented }
+  - { id: create_payment_intent, sdk: PaymentIntent.create, method: POST, path: /payment_intents, status: implemented }
+  - { id: retrieve_payment_intent, sdk: PaymentIntent.retrieve, method: GET, path: "/payment_intents/{intent_id}", status: implemented }
+  - { id: capture_payment_intent, sdk: PaymentIntent.capture, method: POST, path: "/payment_intents/{intent_id}/capture", status: implemented }
+  - { id: cancel_payment_intent, sdk: PaymentIntent.cancel, method: POST, path: "/payment_intents/{intent_id}/cancel", status: implemented }
+  - { id: create_transfer, sdk: Transfer.create, method: POST, path: /transfers, status: implemented }
+  - { id: create_refund, sdk: Refund.create, method: POST, path: /refunds, status: implemented }
+
+  # Called by api main but not simulated: known gaps, reported by scripts/check_api_surface.py.
+  - { id: create_checkout_session, sdk: checkout.Session.create, method: POST, path: /checkout/sessions, status: not_simulated,
+      reason: "guest checkout and subscription checkout; outside STA-12 scope, follow-up needed" }
+  - { id: retrieve_checkout_session, sdk: checkout.Session.retrieve, method: GET, path: "/checkout/sessions/{session_id}", status: not_simulated,
+      reason: "guest checkout and subscription checkout; outside STA-12 scope, follow-up needed" }
+  - { id: expire_checkout_session, sdk: checkout.Session.expire, method: POST, path: "/checkout/sessions/{session_id}/expire", status: not_simulated,
+      reason: "guest checkout; outside STA-12 scope, follow-up needed" }
+  - { id: list_checkout_sessions, sdk: checkout.Session.list, method: GET, path: /checkout/sessions, status: not_simulated,
+      reason: "subscription billing; outside STA-12 scope" }
+  - { id: create_product, sdk: Product.create, method: POST, path: /products, status: not_simulated,
+      reason: "checkout line products; outside STA-12 scope" }
+  - { id: retrieve_product, sdk: Product.retrieve, method: GET, path: "/products/{product_id}", status: not_simulated,
+      reason: "checkout line products; outside STA-12 scope" }
+  - { id: create_account, sdk: Account.create, method: POST, path: /accounts, status: not_simulated,
+      reason: "Stripe Connect onboarding; outside STA-12 scope" }
+  - { id: retrieve_account, sdk: Account.retrieve, method: GET, path: "/accounts/{account_id}", status: not_simulated,
+      reason: "Stripe Connect onboarding; outside STA-12 scope" }
+  - { id: oauth_token, sdk: OAuth.token, method: POST, path: "connect:/oauth/token", status: not_simulated,
+      reason: "Stripe Connect OAuth on connect.stripe.com; outside STA-12 scope" }
+  - { id: retrieve_subscription, sdk: Subscription.retrieve, method: GET, path: "/subscriptions/{subscription_id}", status: not_simulated,
+      reason: "host subscription billing (marketplace_billing.py); outside STA-12 scope" }
+  - { id: retrieve_price, sdk: Price.retrieve, method: GET, path: "/prices/{price_id}", status: not_simulated,
+      reason: "host subscription billing (marketplace_billing.py); outside STA-12 scope" }
+  - { id: list_invoices, sdk: Invoice.list, method: GET, path: /invoices, status: not_simulated,
+      reason: "subscription_read_service.py sets stripe.api_key without configure_stripe, so STRIPE_API_BASE is not applied there" }
+  - { id: retrieve_billing_portal_configuration, sdk: billing_portal.Configuration.retrieve, method: GET, path: "/billing_portal/configurations/{configuration_id}", status: not_simulated,
+      reason: "host subscription billing (marketplace_billing.py); outside STA-12 scope" }
+  - { id: create_billing_portal_session, sdk: billing_portal.Session.create, method: POST, path: /billing_portal/sessions, status: not_simulated,
+      reason: "billing_portal_client.py sets stripe.api_key without configure_stripe, so STRIPE_API_BASE is not applied there" }
+
 webhooks:
   signature_header: Stripe-Signature
   algorithm: "HMAC-SHA256 over timestamp.payload"

@@ -1,0 +1,2838 @@
+{
+ "components": {
+  "parameters": {
+   "Common.Pagination.PaginationParams.limit": {
+    "description": "Number of items per page. Maximum is 100.",
+    "explode": false,
+    "in": "query",
+    "name": "pagination[limit]",
+    "required": false,
+    "schema": {
+     "$ref": "#/components/schemas/Common.Scalars.positiveInt",
+     "maximum": 100
+    }
+   },
+   "Common.Pagination.PaginationParams.page": {
+    "description": "Page to return, counted from 1.",
+    "explode": false,
+    "in": "query",
+    "name": "pagination[page]",
+    "required": false,
+    "schema": {
+     "$ref": "#/components/schemas/Common.Scalars.positiveInt"
+    }
+   },
+   "Properties.PropertyListParams.city": {
+    "description": "Return only properties in exactly this city.",
+    "explode": false,
+    "in": "query",
+    "name": "filter[city]",
+    "required": false,
+    "schema": {
+     "type": "string"
+    }
+   },
+   "Properties.PropertyListParams.country": {
+    "description": "Return only properties in this country.",
+    "explode": false,
+    "in": "query",
+    "name": "filter[country]",
+    "required": false,
+    "schema": {
+     "$ref": "#/components/schemas/Common.Scalars.country"
+    }
+   },
+   "Properties.PropertyListParams.orderInsertedAt": {
+    "description": "Order properties by creation time.",
+    "explode": false,
+    "in": "query",
+    "name": "order[inserted_at]",
+    "required": false,
+    "schema": {
+     "$ref": "#/components/schemas/Common.Pagination.OrderDirection"
+    }
+   },
+   "Properties.PropertyListParams.orderTitle": {
+    "description": "Order properties by title. Applied by default, ascending.",
+    "explode": false,
+    "in": "query",
+    "name": "order[title]",
+    "required": false,
+    "schema": {
+     "$ref": "#/components/schemas/Common.Pagination.OrderDirection"
+    }
+   },
+   "Properties.PropertyListParams.title": {
+    "description": "Return only properties with exactly this title.",
+    "explode": false,
+    "in": "query",
+    "name": "filter[title]",
+    "required": false,
+    "schema": {
+     "type": "string"
+    }
+   }
+  },
+  "schemas": {
+   "Authentication.EmbeddedUser": {
+    "description": "A user embedded in another resource's relationships, carrying identifier, name and email.",
+    "properties": {
+     "attributes": {
+      "$ref": "#/components/schemas/Authentication.EmbeddedUserAttributes"
+     },
+     "id": {
+      "$ref": "#/components/schemas/Common.Scalars.id"
+     },
+     "type": {
+      "enum": [
+       "user"
+      ],
+      "type": "string"
+     }
+    },
+    "required": [
+     "type",
+     "id",
+     "attributes"
+    ],
+    "type": "object"
+   },
+   "Authentication.EmbeddedUserAttributes": {
+    "description": "Identifier, display name and email address of an embedded user.",
+    "properties": {
+     "email": {
+      "allOf": [
+       {
+        "$ref": "#/components/schemas/Common.Scalars.email"
+       }
+      ],
+      "description": "Email address the account is registered with."
+     },
+     "id": {
+      "allOf": [
+       {
+        "$ref": "#/components/schemas/Common.Scalars.id"
+       }
+      ],
+      "description": "User identifier. Mirrors the resource id."
+     },
+     "name": {
+      "description": "Display name of the user.",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "name",
+     "email"
+    ],
+    "type": "object"
+   },
+   "Common.Errors.InvalidArguments": {
+    "description": "The request has missing or invalid arguments; `details` lists the messages per argument.",
+    "properties": {
+     "errors": {
+      "$ref": "#/components/schemas/Common.Errors.InvalidArgumentsObject"
+     }
+    },
+    "required": [
+     "errors"
+    ],
+    "type": "object"
+   },
+   "Common.Errors.InvalidArgumentsObject": {
+    "description": "Error object for invalid request arguments, adding per-argument messages.",
+    "properties": {
+     "code": {
+      "enum": [
+       "bad_request"
+      ],
+      "type": "string"
+     },
+     "details": {
+      "description": "Maps each invalid argument to the list of validation messages for that argument.",
+      "type": "object",
+      "unevaluatedProperties": {
+       "items": {
+        "type": "string"
+       },
+       "type": "array"
+      }
+     },
+     "title": {
+      "enum": [
+       "Bad Request"
+      ],
+      "type": "string"
+     }
+    },
+    "required": [
+     "code",
+     "title",
+     "details"
+    ],
+    "type": "object"
+   },
+   "Common.Errors.InvalidNestedArguments": {
+    "description": "The request has invalid nested arguments; `details` lists the messages per argument within each group.",
+    "properties": {
+     "errors": {
+      "$ref": "#/components/schemas/Common.Errors.InvalidNestedArgumentsObject"
+     }
+    },
+    "required": [
+     "errors"
+    ],
+    "type": "object"
+   },
+   "Common.Errors.InvalidNestedArgumentsObject": {
+    "description": "Error object for invalid nested request arguments, adding per-argument messages one level deeper.",
+    "properties": {
+     "code": {
+      "enum": [
+       "bad_request"
+      ],
+      "type": "string"
+     },
+     "details": {
+      "description": "Maps each invalid argument group to the invalid arguments inside it and their validation messages.",
+      "type": "object",
+      "unevaluatedProperties": {
+       "type": "object",
+       "unevaluatedProperties": {
+        "items": {
+         "type": "string"
+        },
+        "type": "array"
+       }
+      }
+     },
+     "title": {
+      "enum": [
+       "Bad Request"
+      ],
+      "type": "string"
+     }
+    },
+    "required": [
+     "code",
+     "title",
+     "details"
+    ],
+    "type": "object"
+   },
+   "Common.Errors.NotFound": {
+    "description": "The requested resource does not exist.",
+    "properties": {
+     "errors": {
+      "description": "Shape of a single JSON:API error object: a stable machine code plus a human-readable title.",
+      "properties": {
+       "code": {
+        "enum": [
+         "resource_not_found"
+        ],
+        "type": "string"
+       },
+       "title": {
+        "enum": [
+         "Resource Not Found"
+        ],
+        "type": "string"
+       }
+      },
+      "required": [
+       "code",
+       "title"
+      ],
+      "type": "object"
+     }
+    },
+    "required": [
+     "errors"
+    ],
+    "type": "object"
+   },
+   "Common.Errors.Unauthorized": {
+    "description": "Authentication credentials are missing or invalid.",
+    "properties": {
+     "errors": {
+      "description": "Shape of a single JSON:API error object: a stable machine code plus a human-readable title.",
+      "properties": {
+       "code": {
+        "enum": [
+         "unauthorized"
+        ],
+        "type": "string"
+       },
+       "title": {
+        "enum": [
+         "Unauthorized"
+        ],
+        "type": "string"
+       }
+      },
+      "required": [
+       "code",
+       "title"
+      ],
+      "type": "object"
+     }
+    },
+    "required": [
+     "errors"
+    ],
+    "type": "object"
+   },
+   "Common.Errors.UnparsableRequest": {
+    "description": "The request body could not be parsed as JSON.",
+    "properties": {
+     "errors": {
+      "$ref": "#/components/schemas/Common.Errors.UnparsableRequestObject"
+     }
+    },
+    "required": [
+     "errors"
+    ],
+    "type": "object"
+   },
+   "Common.Errors.UnparsableRequestObject": {
+    "description": "Error object for an unparsable request body, naming the malformed part.",
+    "properties": {
+     "code": {
+      "enum": [
+       "bad_request"
+      ],
+      "type": "string"
+     },
+     "details": {
+      "description": "Maps the part of the request that could not be parsed to the reason.",
+      "type": "object",
+      "unevaluatedProperties": {
+       "type": "string"
+      }
+     },
+     "title": {
+      "enum": [
+       "Bad Request"
+      ],
+      "type": "string"
+     }
+    },
+    "required": [
+     "code",
+     "title",
+     "details"
+    ],
+    "type": "object"
+   },
+   "Common.Errors.ValidationError": {
+    "description": "The request body failed validation.",
+    "properties": {
+     "errors": {
+      "$ref": "#/components/schemas/Common.Errors.ValidationErrorObject"
+     }
+    },
+    "required": [
+     "errors"
+    ],
+    "type": "object"
+   },
+   "Common.Errors.ValidationErrorObject": {
+    "description": "Error object for a failed validation, adding per-field messages.",
+    "properties": {
+     "code": {
+      "enum": [
+       "validation_error"
+      ],
+      "type": "string"
+     },
+     "details": {
+      "description": "Maps each invalid field to the list of validation messages for that field.",
+      "type": "object",
+      "unevaluatedProperties": {
+       "items": {
+        "type": "string"
+       },
+       "type": "array"
+      }
+     },
+     "title": {
+      "enum": [
+       "Validation Error"
+      ],
+      "type": "string"
+     }
+    },
+    "required": [
+     "code",
+     "title",
+     "details"
+    ],
+    "type": "object"
+   },
+   "Common.JsonApi.OptionAttributes": {
+    "description": "Attributes of a lightweight `/options` item: identifier and display title.",
+    "properties": {
+     "id": {
+      "$ref": "#/components/schemas/Common.Scalars.id"
+     },
+     "title": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "title"
+    ],
+    "type": "object"
+   },
+   "Common.JsonApi.SuccessMessage": {
+    "description": "Success response carrying only a meta message (no resource body).",
+    "properties": {
+     "meta": {
+      "properties": {
+       "message": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "message"
+      ],
+      "type": "object"
+     }
+    },
+    "required": [
+     "meta"
+    ],
+    "type": "object"
+   },
+   "Common.Pagination.OrderDirection": {
+    "description": "Sort direction for list results.",
+    "enum": [
+     "asc",
+     "desc"
+    ],
+    "type": "string"
+   },
+   "Common.Pagination.PaginationMeta": {
+    "description": "Pagination and ordering metadata attached to list responses.",
+    "properties": {
+     "limit": {
+      "allOf": [
+       {
+        "$ref": "#/components/schemas/Common.Scalars.positiveInt"
+       }
+      ],
+      "description": "Number of items per page. At most 100 — requests with `pagination[limit]` above 100 are rejected with `422 Unprocessable Entity`.",
+      "maximum": 100
+     },
+     "order_by": {
+      "description": "Field the results are ordered by.",
+      "type": "string"
+     },
+     "order_direction": {
+      "allOf": [
+       {
+        "$ref": "#/components/schemas/Common.Pagination.OrderDirection"
+       }
+      ],
+      "description": "Direction the results are ordered in."
+     },
+     "page": {
+      "allOf": [
+       {
+        "$ref": "#/components/schemas/Common.Scalars.positiveInt"
+       }
+      ],
+      "description": "Page returned, counted from 1."
+     },
+     "total": {
+      "allOf": [
+       {
+        "$ref": "#/components/schemas/Common.Scalars.nonNegativeInt"
+       }
+      ]
+     }
+    },
+    "required": [
+     "page",
+     "limit",
+     "total",
+     "order_by",
+     "order_direction"
+    ],
+    "type": "object"
+   },
+   "Common.Scalars.country": {
+    "description": "ISO 3166-1 alpha-2 country code.",
+    "maxLength": 2,
+    "minLength": 2,
+    "type": "string"
+   },
+   "Common.Scalars.currency": {
+    "description": "ISO 4217 alphabetic currency code. See the `/currencies` endpoint for supported values.",
+    "maxLength": 3,
+    "minLength": 3,
+    "type": "string"
+   },
+   "Common.Scalars.decimalString": {
+    "description": "A decimal number as a string, e.g. `100.00`. Every monetary amount the API returns takes this form.",
+    "type": "string"
+   },
+   "Common.Scalars.email": {
+    "format": "email",
+    "type": "string"
+   },
+   "Common.Scalars.id": {
+    "format": "uuid",
+    "type": "string"
+   },
+   "Common.Scalars.nonNegativeInt": {
+    "format": "int32",
+    "minimum": 0,
+    "type": "integer"
+   },
+   "Common.Scalars.positiveInt": {
+    "format": "int32",
+    "minimum": 1,
+    "type": "integer"
+   },
+   "Common.Scalars.timezone": {
+    "description": "Time zone name from the IANA Time Zone Database (the \"tz database\"), published at\nhttps://www.iana.org/time-zones — background at\nhttps://en.wikipedia.org/wiki/Tz_database. See the `/timezones` endpoint for the\nvalues this API accepts.",
+    "type": "string"
+   },
+   "Facilities.Facility": {
+    "description": "Attributes of a facility (amenity) available at a property or room type.",
+    "properties": {
+     "category": {
+      "description": "Grouping code the facility belongs to, in lower snake case. The property and\nroom type dictionaries have separate vocabularies: a code valid for one is\nrejected by the other. `filter[category]` takes this value.",
+      "type": "string"
+     },
+     "id": {
+      "allOf": [
+       {
+        "$ref": "#/components/schemas/Common.Scalars.id"
+       }
+      ],
+      "description": "Unique facility identifier. Mirrors the resource `id`."
+     },
+     "title": {
+      "description": "Human-readable facility name.",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "category",
+     "title"
+    ],
+    "type": "object"
+   },
+   "Facilities.FacilityResource": {
+    "description": "A facility resource object (JSON:API), returned by both list and options endpoints.",
+    "properties": {
+     "attributes": {
+      "$ref": "#/components/schemas/Facilities.Facility"
+     },
+     "id": {
+      "$ref": "#/components/schemas/Common.Scalars.id"
+     },
+     "type": {
+      "enum": [
+       "facility"
+      ],
+      "type": "string"
+     }
+    },
+    "required": [
+     "type",
+     "id",
+     "attributes"
+    ],
+    "type": "object"
+   },
+   "HotelPolicies.EmbeddedHotelPolicy": {
+    "description": "A hotel policy embedded in another resource's relationships.",
+    "properties": {
+     "attributes": {
+      "$ref": "#/components/schemas/HotelPolicies.EmbeddedHotelPolicyAttributes"
+     },
+     "id": {
+      "$ref": "#/components/schemas/Common.Scalars.id"
+     },
+     "type": {
+      "enum": [
+       "hotel_policy"
+      ],
+      "type": "string"
+     }
+    },
+    "required": [
+     "type",
+     "id",
+     "attributes"
+    ],
+    "type": "object"
+   },
+   "HotelPolicies.EmbeddedHotelPolicyAttributes": {
+    "description": "Attributes of a hotel policy embedded in another resource's relationships.",
+    "properties": {
+     "checkin_from_time": {
+      "description": "Earliest check-in time (`HH:MM`).",
+      "type": "string"
+     },
+     "checkin_to_time": {
+      "description": "Latest check-in time (`HH:MM`).",
+      "type": "string"
+     },
+     "checkout_from_time": {
+      "description": "Earliest check-out time (`HH:MM`).",
+      "type": "string"
+     },
+     "checkout_to_time": {
+      "description": "Latest check-out time (`HH:MM`).",
+      "type": "string"
+     },
+     "id": {
+      "allOf": [
+       {
+        "$ref": "#/components/schemas/Common.Scalars.id"
+       }
+      ],
+      "description": "Unique hotel policy identifier."
+     },
+     "pets_policy": {
+      "$ref": "#/components/schemas/HotelPolicies.PetsPolicy"
+     },
+     "smoking_policy": {
+      "$ref": "#/components/schemas/HotelPolicies.SmokingPolicy"
+     },
+     "title": {
+      "description": "Hotel policy title.",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "title",
+     "pets_policy",
+     "smoking_policy",
+     "checkin_from_time",
+     "checkin_to_time",
+     "checkout_from_time",
+     "checkout_to_time"
+    ],
+    "type": "object"
+   },
+   "HotelPolicies.PetsPolicy": {
+    "description": "Policy towards pets.",
+    "enum": [
+     "allowed",
+     "not_allowed",
+     "by_arrangements",
+     "assistive_only"
+    ],
+    "type": "string"
+   },
+   "HotelPolicies.SmokingPolicy": {
+    "description": "Policy towards smoking.",
+    "enum": [
+     "no_smoking",
+     "permitted_areas_only",
+     "allowed"
+    ],
+    "type": "string"
+   },
+   "Photos.EmbeddedPhotoWrite": {
+    "description": "A photo in a parent resource's `content.photos` list.",
+    "properties": {
+     "author": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Photo author, or null."
+     },
+     "description": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Photo description, or null."
+     },
+     "id": {
+      "allOf": [
+       {
+        "$ref": "#/components/schemas/Common.Scalars.id"
+       }
+      ],
+      "description": "UUID of an existing photo of this parent to update in place or, with `is_removed`, to remove. Omit to attach a new photo. An identifier naming no photo of this parent leaves the list unchanged."
+     },
+     "is_removed": {
+      "description": "Set to `true` to remove the photo named by `id` or `url` from the parent. The photo is deleted and is no longer readable through the Photos resource. Defaults to `false`.",
+      "type": "boolean"
+     },
+     "kind": {
+      "allOf": [
+       {
+        "$ref": "#/components/schemas/Photos.PhotoKind"
+       }
+      ],
+      "description": "Kind of photo. Required when attaching or updating a photo; an entry that only removes one may omit it."
+     },
+     "url": {
+      "description": "URL to fetch the image from: the temporary URL returned by the upload endpoint, passed unchanged, or any reachable image URL. The image is copied into Channex storage, and responses carry that copy's URL rather than this one. Required in every entry; an entry without `id` whose URL matches a photo already attached updates that photo.",
+      "format": "uri",
+      "type": "string"
+     }
+    },
+    "required": [
+     "url",
+     "kind"
+    ],
+    "type": "object"
+   },
+   "Photos.Photo": {
+    "description": "A photo as returned in responses: every attribute is present.",
+    "properties": {
+     "author": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Photo author, or null. An empty string is stored as `null`."
+     },
+     "description": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Photo description, or null. An empty string is stored as `null`."
+     },
+     "id": {
+      "allOf": [
+       {
+        "$ref": "#/components/schemas/Common.Scalars.id"
+       }
+      ],
+      "description": "Unique photo identifier."
+     },
+     "kind": {
+      "allOf": [
+       {
+        "$ref": "#/components/schemas/Photos.PhotoKind"
+       }
+      ],
+      "description": "Kind of photo: `photo` for the property or room type itself, `ad` for an advertising image, `menu` for a restaurant menu. Defaults to `photo`."
+     },
+     "position": {
+      "allOf": [
+       {
+        "$ref": "#/components/schemas/Common.Scalars.nonNegativeInt"
+       }
+      ],
+      "description": "Position in the photo list of the property or, for a room type photo, of that room type. Positions run from `0` without gaps and `0` designates the cover photo. On create the photo is inserted at this position, or appended when omitted; on update it is moved there. The other photos shift to keep the positions contiguous, and a value past the end places the photo last."
+     },
+     "property_id": {
+      "allOf": [
+       {
+        "$ref": "#/components/schemas/Common.Scalars.id"
+       }
+      ],
+      "description": "UUID of the Property the photo belongs to. Cannot be changed after the photo is created."
+     },
+     "room_type_id": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/Common.Scalars.id"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "UUID of the Room Type the photo belongs to, or null when the photo is attached at property level. Cannot be changed after the photo is created."
+     },
+     "url": {
+      "description": "URL of the image as served by Channex. The create response carries a placeholder image URL; once the source image has been fetched and stored, typically within a few seconds, the photo carries the URL of the stored copy — read the photo back to obtain it. A source image that cannot be fetched leaves the placeholder in place.",
+      "format": "uri",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "property_id",
+     "room_type_id",
+     "kind",
+     "position",
+     "author",
+     "description",
+     "url"
+    ],
+    "type": "object"
+   },
+   "Photos.PhotoKind": {
+    "description": "Kind of photo: `photo` for the property or room type itself, `ad` for an advertising image, `menu` for a restaurant menu. Defaults to `photo`.",
+    "enum": [
+     "photo",
+     "ad",
+     "menu"
+    ],
+    "type": "string"
+   },
+   "Properties.MinStayType": {
+    "description": "Simplified handling of Min Stay restrictions. `both` keeps Min Stay Arrival and Min Stay Through separate. Set `arrival` or `through` when a system works with only one Min Stay type: min stay changes are then accepted under a single `min_stay` key and applied as that type in channel mappings.",
+    "enum": [
+     "both",
+     "arrival",
+     "through"
+    ],
+    "type": "string"
+   },
+   "Properties.Property": {
+    "description": "A property (hotel, apartment, etc.) as returned in responses: every attribute is present.",
+    "properties": {
+     "acc_channels_count": {
+      "allOf": [
+       {
+        "$ref": "#/components/schemas/Common.Scalars.nonNegativeInt"
+       }
+      ],
+      "description": "Count of connected channels. Read-only aggregate."
+     },
+     "address": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Street address (max 255 chars). Part of the contact address passed to connected third-party services. Optional at setup, required before connecting a 3rd-party service.",
+      "maxLength": 255
+     },
+     "city": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "City (max 255 chars). Part of the contact address passed to connected third-party services. Optional at setup, required before connecting a 3rd-party service.",
+      "maxLength": 255
+     },
+     "content": {
+      "$ref": "#/components/schemas/Properties.PropertyContent"
+     },
+     "country": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/Common.Scalars.country"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Country of the property. ISO 3166-1 alpha-2 country code. Part of the contact address passed to connected third-party services. Optional at setup, required before connecting a 3rd-party service."
+     },
+     "currency": {
+      "allOf": [
+       {
+        "$ref": "#/components/schemas/Common.Scalars.currency"
+       }
+      ],
+      "description": "Default currency for nested entities, and the property's default currency for connected third-party services."
+     },
+     "default_cancellation_policy_id": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/Common.Scalars.id"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "UUID of the property's default cancellation policy, or null."
+     },
+     "default_tax_set_id": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/Common.Scalars.id"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "UUID of the property's default tax set, or null."
+     },
+     "email": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/Common.Scalars.email"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Contact email. Passed to connected third-party services as the property's contact email. Optional at setup, required before connecting a 3rd-party service."
+     },
+     "expected_removal_date": {
+      "anyOf": [
+       {
+        "format": "date",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Date the property is expected to be removed, or null."
+     },
+     "hotel_policy_id": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/Common.Scalars.id"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "UUID of the property's hotel policy, or null. Sending `null` clears it."
+     },
+     "id": {
+      "allOf": [
+       {
+        "$ref": "#/components/schemas/Common.Scalars.id"
+       }
+      ],
+      "description": "Unique property identifier."
+     },
+     "is_active": {
+      "description": "Whether the property is active.",
+      "type": "boolean"
+     },
+     "is_demo": {
+      "description": "Marks a demo property, pre-filled with sample data.\nPresent on a demo property only — a property created through `POST /properties`\ncarries no such attribute.",
+      "enum": [
+       true
+      ],
+      "type": "boolean"
+     },
+     "latitude": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Latitude as a decimal string in the range −90..90 (max 7 decimals). Derived from the address when the property is saved without one. Part of the property coordinates passed to connected third-party services. Optional at setup, required before connecting a 3rd-party service.",
+      "maxLength": 11
+     },
+     "location_precision": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/Common.Scalars.nonNegativeInt"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Location precision, or null."
+     },
+     "logo_url": {
+      "anyOf": [
+       {
+        "format": "uri",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "URL to the property logo; copied into Channex media storage."
+     },
+     "longitude": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Longitude as a decimal string in the range −180..180 (max 7 decimals). Derived from the address when the property is saved without one. Part of the property coordinates passed to connected third-party services. Optional at setup, required before connecting a 3rd-party service.",
+      "maxLength": 12
+     },
+     "max_count_of_occupancies": {
+      "allOf": [
+       {
+        "$ref": "#/components/schemas/Common.Scalars.nonNegativeInt"
+       }
+      ],
+      "description": "Maximum number of occupancy options allowed. Read-only limit."
+     },
+     "max_count_of_rate_plans": {
+      "allOf": [
+       {
+        "$ref": "#/components/schemas/Common.Scalars.nonNegativeInt"
+       }
+      ],
+      "description": "Maximum number of rate plans allowed. Read-only limit."
+     },
+     "max_count_of_room_types": {
+      "allOf": [
+       {
+        "$ref": "#/components/schemas/Common.Scalars.nonNegativeInt"
+       }
+      ],
+      "description": "Maximum number of room types allowed. Read-only limit."
+     },
+     "max_count_of_users": {
+      "allOf": [
+       {
+        "$ref": "#/components/schemas/Common.Scalars.nonNegativeInt"
+       }
+      ],
+      "description": "Maximum number of users allowed. Read-only limit."
+     },
+     "min_stay_type": {
+      "allOf": [
+       {
+        "$ref": "#/components/schemas/Properties.MinStayType"
+       }
+      ],
+      "deprecated": true,
+      "description": "Simplified Min Stay restriction handling for the property. Mirrors `settings.min_stay_type`: writing either attribute updates both."
+     },
+     "phone": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Contact phone. Digits, spaces, brackets and special characters; max 32 chars. Passed to connected third-party services as the property's contact phone. Optional at setup, required before connecting a 3rd-party service.",
+      "maxLength": 32
+     },
+     "property_category": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/Properties.PropertyCategory"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Classification category of the property, or null when it is not set. Read-only."
+     },
+     "property_type": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/Properties.PropertyType"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Type of the property, or null when it is not set. Sending `null` clears it.\n\n**Set this value — it affects billing. Use `hotel` for a hotel and `apartment`\nfor a vacation rental.**"
+     },
+     "settings": {
+      "$ref": "#/components/schemas/Properties.PropertySettings"
+     },
+     "state": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "State/region (max 255 chars). Part of the contact address passed to connected third-party services. Optional at setup, required before connecting a 3rd-party service.",
+      "maxLength": 255
+     },
+     "timezone": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/Common.Scalars.timezone"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Time zone of the property, or null when it is not set. Sending `null` clears it.\n\nTime zone name from the IANA Time Zone Database (the \"tz database\"), published at\nhttps://www.iana.org/time-zones — background at\nhttps://en.wikipedia.org/wiki/Tz_database. See the `/timezones` endpoint for the\nvalues this API accepts."
+     },
+     "title": {
+      "description": "Property title, as shown in the system.",
+      "maxLength": 255,
+      "type": "string"
+     },
+     "website": {
+      "anyOf": [
+       {
+        "format": "uri",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "URL to the property website."
+     },
+     "zip_code": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "ZIP/postal code (max 32 chars). Part of the contact address passed to connected third-party services. Optional at setup, required before connecting a 3rd-party service.",
+      "maxLength": 32
+     }
+    },
+    "required": [
+     "id",
+     "is_active",
+     "expected_removal_date",
+     "acc_channels_count",
+     "property_category",
+     "max_count_of_room_types",
+     "max_count_of_rate_plans",
+     "max_count_of_occupancies",
+     "max_count_of_users",
+     "title",
+     "currency",
+     "email",
+     "phone",
+     "zip_code",
+     "country",
+     "state",
+     "city",
+     "address",
+     "longitude",
+     "latitude",
+     "timezone",
+     "property_type",
+     "logo_url",
+     "website",
+     "hotel_policy_id",
+     "default_cancellation_policy_id",
+     "default_tax_set_id",
+     "location_precision",
+     "min_stay_type",
+     "settings",
+     "content"
+    ],
+    "type": "object"
+   },
+   "Properties.PropertyCategory": {
+    "description": "Classification category of the property.",
+    "enum": [
+     "camping",
+     "hotel",
+     "vacation_rental"
+    ],
+    "type": "string"
+   },
+   "Properties.PropertyContent": {
+    "description": "Property content as returned in responses: every field is present.",
+    "properties": {
+     "description": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Property description. Null by default."
+     },
+     "important_information": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Important information, included in booking confirmation emails."
+     },
+     "photos": {
+      "description": "Photos attached to the property. A property holds at most 30 of them, counted separately from the photos of its room types. See the Photos resource for the full model and management endpoints.",
+      "items": {
+       "$ref": "#/components/schemas/Photos.Photo"
+      },
+      "type": "array"
+     }
+    },
+    "required": [
+     "description",
+     "important_information",
+     "photos"
+    ],
+    "type": "object"
+   },
+   "Properties.PropertyContentWrite": {
+    "description": "Property content accepted on create and update.",
+    "properties": {
+     "description": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Property description. Null by default."
+     },
+     "important_information": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Important information, included in booking confirmation emails."
+     },
+     "photos": {
+      "description": "Photos to attach to the property. The list is merged into the property's photos rather than replacing them: an entry with a new `url` attaches a photo, an entry carrying `id` updates that photo, and photos the list does not name are kept. Remove a photo through the Photos resource, or by sending its `id` with `is_removed: true`. A property holds at most 30 photos, counted separately from the photos of its room types: a request that would take the count past 30 is refused, while one that does not raise it is accepted even for a property already holding more, and deleting a photo frees its place.",
+      "items": {
+       "$ref": "#/components/schemas/Photos.EmbeddedPhotoWrite"
+      },
+      "type": "array"
+     }
+    },
+    "type": "object"
+   },
+   "Properties.PropertyCreate": {
+    "description": "Property attributes accepted when creating a property. `title` and `currency` are required; every other attribute is optional and falls back to its default.",
+    "properties": {
+     "address": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Street address (max 255 chars). Part of the contact address passed to connected third-party services. Optional at setup, required before connecting a 3rd-party service.",
+      "maxLength": 255
+     },
+     "city": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "City (max 255 chars). Part of the contact address passed to connected third-party services. Optional at setup, required before connecting a 3rd-party service.",
+      "maxLength": 255
+     },
+     "content": {
+      "$ref": "#/components/schemas/Properties.PropertyContentWrite"
+     },
+     "country": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/Common.Scalars.country"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Country of the property. ISO 3166-1 alpha-2 country code. Part of the contact address passed to connected third-party services. Optional at setup, required before connecting a 3rd-party service."
+     },
+     "currency": {
+      "allOf": [
+       {
+        "$ref": "#/components/schemas/Common.Scalars.currency"
+       }
+      ],
+      "description": "Default currency for nested entities, and the property's default currency for connected third-party services."
+     },
+     "default_cancellation_policy_id": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/Common.Scalars.id"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "UUID of the property's default cancellation policy, or null."
+     },
+     "default_tax_set_id": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/Common.Scalars.id"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "UUID of the property's default tax set, or null."
+     },
+     "email": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/Common.Scalars.email"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Contact email. Passed to connected third-party services as the property's contact email. Optional at setup, required before connecting a 3rd-party service."
+     },
+     "facilities": {
+      "description": "Property Facility IDs to associate. See the Property Facilities endpoint for the available identifiers. In responses, facilities appear under relationships.",
+      "items": {
+       "$ref": "#/components/schemas/Common.Scalars.id"
+      },
+      "type": "array"
+     },
+     "group_id": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/Common.Scalars.id"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "UUID of the group to place the property in. Defaults to the user's Default Group when omitted, and is applied on create only. In responses the group appears under relationships."
+     },
+     "hotel_policy_id": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/Common.Scalars.id"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "UUID of the property's hotel policy, or null. Sending `null` clears it."
+     },
+     "latitude": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Latitude as a decimal string in the range −90..90 (max 7 decimals). Derived from the address when the property is saved without one. Part of the property coordinates passed to connected third-party services. Optional at setup, required before connecting a 3rd-party service.",
+      "maxLength": 11
+     },
+     "location_precision": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/Common.Scalars.nonNegativeInt"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Location precision, or null."
+     },
+     "logo_url": {
+      "anyOf": [
+       {
+        "format": "uri",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "URL to the property logo; copied into Channex media storage."
+     },
+     "longitude": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Longitude as a decimal string in the range −180..180 (max 7 decimals). Derived from the address when the property is saved without one. Part of the property coordinates passed to connected third-party services. Optional at setup, required before connecting a 3rd-party service.",
+      "maxLength": 12
+     },
+     "min_stay_type": {
+      "allOf": [
+       {
+        "$ref": "#/components/schemas/Properties.MinStayType"
+       }
+      ],
+      "deprecated": true,
+      "description": "Simplified Min Stay restriction handling for the property. Mirrors `settings.min_stay_type`: writing either attribute updates both."
+     },
+     "phone": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Contact phone. Digits, spaces, brackets and special characters; max 32 chars. Passed to connected third-party services as the property's contact phone. Optional at setup, required before connecting a 3rd-party service.",
+      "maxLength": 32
+     },
+     "property_type": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/Properties.PropertyType"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Type of the property, or null when it is not set. Sending `null` clears it.\n\n**Set this value — it affects billing. Use `hotel` for a hotel and `apartment`\nfor a vacation rental.**"
+     },
+     "settings": {
+      "$ref": "#/components/schemas/Properties.PropertySettingsWrite"
+     },
+     "state": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "State/region (max 255 chars). Part of the contact address passed to connected third-party services. Optional at setup, required before connecting a 3rd-party service.",
+      "maxLength": 255
+     },
+     "timezone": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/Common.Scalars.timezone"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Time zone of the property, or null when it is not set. Sending `null` clears it.\n\nTime zone name from the IANA Time Zone Database (the \"tz database\"), published at\nhttps://www.iana.org/time-zones — background at\nhttps://en.wikipedia.org/wiki/Tz_database. See the `/timezones` endpoint for the\nvalues this API accepts."
+     },
+     "title": {
+      "description": "Property title, as shown in the system.",
+      "maxLength": 255,
+      "type": "string"
+     },
+     "website": {
+      "anyOf": [
+       {
+        "format": "uri",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "URL to the property website."
+     },
+     "zip_code": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "ZIP/postal code (max 32 chars). Part of the contact address passed to connected third-party services. Optional at setup, required before connecting a 3rd-party service.",
+      "maxLength": 32
+     }
+    },
+    "required": [
+     "title",
+     "currency"
+    ],
+    "type": "object"
+   },
+   "Properties.PropertyCreateRequest": {
+    "description": "Request body accepted when creating a property.",
+    "properties": {
+     "property": {
+      "$ref": "#/components/schemas/Properties.PropertyCreate"
+     }
+    },
+    "required": [
+     "property"
+    ],
+    "type": "object"
+   },
+   "Properties.PropertyListRelationships": {
+    "description": "Relationships of a property in list responses.",
+    "properties": {
+     "groups": {
+      "description": "Groups the property belongs to.",
+      "properties": {
+       "data": {
+        "items": {
+         "description": "A lightweight JSON:API resource returned by `/options` endpoints — id + title only, no relationships or pagination.",
+         "properties": {
+          "attributes": {
+           "$ref": "#/components/schemas/Common.JsonApi.OptionAttributes"
+          },
+          "id": {
+           "$ref": "#/components/schemas/Common.Scalars.id"
+          },
+          "type": {
+           "enum": [
+            "group"
+           ],
+           "type": "string"
+          }
+         },
+         "required": [
+          "type",
+          "id",
+          "attributes"
+         ],
+         "type": "object"
+        },
+        "type": "array"
+       }
+      },
+      "required": [
+       "data"
+      ],
+      "type": "object"
+     },
+     "users": {
+      "description": "Users with access to the property.",
+      "properties": {
+       "data": {
+        "items": {
+         "$ref": "#/components/schemas/Authentication.EmbeddedUser"
+        },
+        "type": "array"
+       }
+      },
+      "required": [
+       "data"
+      ],
+      "type": "object"
+     }
+    },
+    "required": [
+     "users",
+     "groups"
+    ],
+    "type": "object"
+   },
+   "Properties.PropertyListResource": {
+    "description": "A property as returned by the list endpoint.",
+    "properties": {
+     "attributes": {
+      "$ref": "#/components/schemas/Properties.Property"
+     },
+     "id": {
+      "$ref": "#/components/schemas/Common.Scalars.id"
+     },
+     "relationships": {
+      "$ref": "#/components/schemas/Properties.PropertyListRelationships"
+     },
+     "type": {
+      "enum": [
+       "property"
+      ],
+      "type": "string"
+     }
+    },
+    "required": [
+     "type",
+     "id",
+     "attributes",
+     "relationships"
+    ],
+    "type": "object"
+   },
+   "Properties.PropertyOption": {
+    "description": "A lightweight property option for selectors — no relationships or pagination.",
+    "properties": {
+     "attributes": {
+      "$ref": "#/components/schemas/Properties.PropertyOptionAttributes"
+     },
+     "id": {
+      "$ref": "#/components/schemas/Common.Scalars.id"
+     },
+     "type": {
+      "enum": [
+       "property"
+      ],
+      "type": "string"
+     }
+    },
+    "required": [
+     "type",
+     "id",
+     "attributes"
+    ],
+    "type": "object"
+   },
+   "Properties.PropertyOptionAttributes": {
+    "description": "Attributes of a property `/options` item.",
+    "properties": {
+     "currency": {
+      "allOf": [
+       {
+        "$ref": "#/components/schemas/Common.Scalars.currency"
+       }
+      ],
+      "description": "Default currency of the property."
+     },
+     "group_ids": {
+      "description": "UUIDs of the groups the property belongs to.",
+      "items": {
+       "$ref": "#/components/schemas/Common.Scalars.id"
+      },
+      "type": "array"
+     },
+     "id": {
+      "allOf": [
+       {
+        "$ref": "#/components/schemas/Common.Scalars.id"
+       }
+      ],
+      "description": "Unique property identifier."
+     },
+     "is_owner": {
+      "description": "Whether the current user owns the property.",
+      "type": "boolean"
+     },
+     "min_stay_type": {
+      "allOf": [
+       {
+        "$ref": "#/components/schemas/Properties.MinStayType"
+       }
+      ],
+      "description": "Simplified Min Stay restriction handling for the property."
+     },
+     "property_type_group": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Group the property type belongs to, or null when the property has no type."
+     },
+     "title": {
+      "description": "Property title, as shown in the system.",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "title",
+     "is_owner",
+     "currency",
+     "min_stay_type",
+     "property_type_group",
+     "group_ids"
+    ],
+    "type": "object"
+   },
+   "Properties.PropertyRelationships": {
+    "description": "Relationships of a single property: the list blocks plus the facilities, policies and tax sets of the property.",
+    "properties": {
+     "cancellation_policies": {
+      "description": "Cancellation policies associated with the property.",
+      "properties": {
+       "data": {
+        "items": {
+         "description": "A lightweight JSON:API resource returned by `/options` endpoints — id + title only, no relationships or pagination.",
+         "properties": {
+          "attributes": {
+           "$ref": "#/components/schemas/Common.JsonApi.OptionAttributes"
+          },
+          "id": {
+           "$ref": "#/components/schemas/Common.Scalars.id"
+          },
+          "type": {
+           "enum": [
+            "cancellation_policy"
+           ],
+           "type": "string"
+          }
+         },
+         "required": [
+          "type",
+          "id",
+          "attributes"
+         ],
+         "type": "object"
+        },
+        "type": "array"
+       }
+      },
+      "required": [
+       "data"
+      ],
+      "type": "object"
+     },
+     "facilities": {
+      "description": "Facilities associated with the property.",
+      "properties": {
+       "data": {
+        "items": {
+         "$ref": "#/components/schemas/Facilities.FacilityResource"
+        },
+        "type": "array"
+       }
+      },
+      "required": [
+       "data"
+      ],
+      "type": "object"
+     },
+     "groups": {
+      "description": "Groups the property belongs to.",
+      "properties": {
+       "data": {
+        "items": {
+         "description": "A lightweight JSON:API resource returned by `/options` endpoints — id + title only, no relationships or pagination.",
+         "properties": {
+          "attributes": {
+           "$ref": "#/components/schemas/Common.JsonApi.OptionAttributes"
+          },
+          "id": {
+           "$ref": "#/components/schemas/Common.Scalars.id"
+          },
+          "type": {
+           "enum": [
+            "group"
+           ],
+           "type": "string"
+          }
+         },
+         "required": [
+          "type",
+          "id",
+          "attributes"
+         ],
+         "type": "object"
+        },
+        "type": "array"
+       }
+      },
+      "required": [
+       "data"
+      ],
+      "type": "object"
+     },
+     "hotel_policies": {
+      "description": "Hotel policies associated with the property.",
+      "properties": {
+       "data": {
+        "items": {
+         "$ref": "#/components/schemas/HotelPolicies.EmbeddedHotelPolicy"
+        },
+        "type": "array"
+       }
+      },
+      "required": [
+       "data"
+      ],
+      "type": "object"
+     },
+     "tax_sets": {
+      "description": "Tax sets associated with the property.",
+      "properties": {
+       "data": {
+        "items": {
+         "description": "A lightweight JSON:API resource returned by `/options` endpoints — id + title only, no relationships or pagination.",
+         "properties": {
+          "attributes": {
+           "$ref": "#/components/schemas/Common.JsonApi.OptionAttributes"
+          },
+          "id": {
+           "$ref": "#/components/schemas/Common.Scalars.id"
+          },
+          "type": {
+           "enum": [
+            "tax_set"
+           ],
+           "type": "string"
+          }
+         },
+         "required": [
+          "type",
+          "id",
+          "attributes"
+         ],
+         "type": "object"
+        },
+        "type": "array"
+       }
+      },
+      "required": [
+       "data"
+      ],
+      "type": "object"
+     },
+     "users": {
+      "description": "Users with access to the property.",
+      "properties": {
+       "data": {
+        "items": {
+         "$ref": "#/components/schemas/Authentication.EmbeddedUser"
+        },
+        "type": "array"
+       }
+      },
+      "required": [
+       "data"
+      ],
+      "type": "object"
+     }
+    },
+    "required": [
+     "users",
+     "groups",
+     "facilities",
+     "hotel_policies",
+     "cancellation_policies",
+     "tax_sets"
+    ],
+    "type": "object"
+   },
+   "Properties.PropertyResource": {
+    "description": "A property as returned by the single-property endpoints.",
+    "properties": {
+     "attributes": {
+      "$ref": "#/components/schemas/Properties.Property"
+     },
+     "id": {
+      "$ref": "#/components/schemas/Common.Scalars.id"
+     },
+     "relationships": {
+      "$ref": "#/components/schemas/Properties.PropertyRelationships"
+     },
+     "type": {
+      "enum": [
+       "property"
+      ],
+      "type": "string"
+     }
+    },
+    "required": [
+     "type",
+     "id",
+     "attributes",
+     "relationships"
+    ],
+    "type": "object"
+   },
+   "Properties.PropertySettings": {
+    "description": "Property-level settings as returned in responses: every setting is present.",
+    "properties": {
+     "allow_availability_autoupdate_on_cancellation": {
+      "description": "Decrease availability on booking cancellation. Default is `false`, which is the recommended setting.",
+      "type": "boolean"
+     },
+     "allow_availability_autoupdate_on_confirmation": {
+      "description": "Decrease availability on new bookings. Effectively read-only — cannot be set to `false`. Always equal to `true`.",
+      "type": "boolean"
+     },
+     "allow_availability_autoupdate_on_modification": {
+      "description": "Increase/decrease availability on booking modification. Default is `false`, which is the recommended setting.",
+      "type": "boolean"
+     },
+     "cut_off_days": {
+      "anyOf": [
+       {
+        "format": "int32",
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Number of days closed by the cut-off task (0-30), or null when no cut-off is set.",
+      "maximum": 30,
+      "minimum": 0
+     },
+     "cut_off_time": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Cut-off time in 30-minute steps, e.g. `\"00:00:00\"`, or null when no cut-off is set. At this time each day, availability is closed for today plus `cut_off_days`."
+     },
+     "max_day_advance": {
+      "anyOf": [
+       {
+        "format": "int32",
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Max number of days open for sale, or null. Applying this overwrites availability with 0 beyond the window; the overwritten values are only recoverable through a full sync."
+     },
+     "max_price": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/Common.Scalars.decimalString"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Maximum price per property, or null. Prices above it are lowered to it."
+     },
+     "min_price": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/Common.Scalars.decimalString"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Minimum price per property, or null. Prices below it are raised to it."
+     },
+     "min_stay_type": {
+      "allOf": [
+       {
+        "$ref": "#/components/schemas/Properties.MinStayType"
+       }
+      ],
+      "description": "Simplified Min Stay restriction handling for the property."
+     },
+     "state_length": {
+      "description": "Length of the inventory table in days (100-730). Default is 500.",
+      "format": "int32",
+      "maximum": 730,
+      "minimum": 100,
+      "type": "integer"
+     }
+    },
+    "required": [
+     "allow_availability_autoupdate_on_confirmation",
+     "allow_availability_autoupdate_on_modification",
+     "allow_availability_autoupdate_on_cancellation",
+     "min_stay_type",
+     "state_length",
+     "cut_off_time",
+     "cut_off_days",
+     "max_day_advance",
+     "min_price",
+     "max_price"
+    ],
+    "type": "object"
+   },
+   "Properties.PropertySettingsWrite": {
+    "description": "Property-level settings accepted on create and update.",
+    "properties": {
+     "allow_availability_autoupdate_on_cancellation": {
+      "description": "Decrease availability on booking cancellation. Default is `false`, which is the recommended setting.",
+      "type": "boolean"
+     },
+     "allow_availability_autoupdate_on_confirmation": {
+      "description": "Decrease availability on new bookings. Effectively read-only — cannot be set to `false`. Always equal to `true`.",
+      "type": "boolean"
+     },
+     "allow_availability_autoupdate_on_modification": {
+      "description": "Increase/decrease availability on booking modification. Default is `false`, which is the recommended setting.",
+      "type": "boolean"
+     },
+     "cut_off_days": {
+      "anyOf": [
+       {
+        "format": "int32",
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Number of days closed by the cut-off task (0-30), or null when no cut-off is set.",
+      "maximum": 30,
+      "minimum": 0
+     },
+     "cut_off_time": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Cut-off time in 30-minute steps, e.g. `\"00:00:00\"`, or null when no cut-off is set. At this time each day, availability is closed for today plus `cut_off_days`."
+     },
+     "max_day_advance": {
+      "anyOf": [
+       {
+        "format": "int32",
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Max number of days open for sale, or null. Applying this overwrites availability with 0 beyond the window; the overwritten values are only recoverable through a full sync."
+     },
+     "max_price": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/Common.Scalars.decimalString"
+       },
+       {
+        "$ref": "#/components/schemas/Common.Scalars.nonNegativeInt"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Maximum price per property: a decimal string like `\"300.00\"`, an integer in the currency's minor units (`30000` for 300.00 USD), or null. Prices above it are lowered to it."
+     },
+     "min_price": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/Common.Scalars.decimalString"
+       },
+       {
+        "$ref": "#/components/schemas/Common.Scalars.nonNegativeInt"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Minimum price per property: a decimal string like `\"100.00\"`, an integer in the currency's minor units (`10000` for 100.00 USD), or null. Prices below it are raised to it."
+     },
+     "min_stay_type": {
+      "allOf": [
+       {
+        "$ref": "#/components/schemas/Properties.MinStayType"
+       }
+      ],
+      "description": "Simplified Min Stay restriction handling for the property."
+     },
+     "state_length": {
+      "description": "Length of the inventory table in days (100-730). Default is 500.",
+      "format": "int32",
+      "maximum": 730,
+      "minimum": 100,
+      "type": "integer"
+     }
+    },
+    "type": "object"
+   },
+   "Properties.PropertyType": {
+    "description": "Type of property. Affects billing — set `hotel` for hotels or `apartment` for vacation rentals.",
+    "enum": [
+     "apart_hotel",
+     "apartment",
+     "boat",
+     "camping",
+     "capsule_hotel",
+     "chalet",
+     "country_house",
+     "farm_stay",
+     "guest_house",
+     "holiday_home",
+     "holiday_park",
+     "homestay",
+     "hostel",
+     "hotel",
+     "inn",
+     "lodge",
+     "motel",
+     "resort",
+     "riad",
+     "ryokan",
+     "tent",
+     "villa"
+    ],
+    "type": "string"
+   },
+   "Properties.PropertyUpdate": {
+    "description": "Property attributes accepted when updating a property. Every attribute is optional; attributes absent from the request are left unchanged.",
+    "properties": {
+     "address": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Street address (max 255 chars). Part of the contact address passed to connected third-party services. Optional at setup, required before connecting a 3rd-party service.",
+      "maxLength": 255
+     },
+     "city": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "City (max 255 chars). Part of the contact address passed to connected third-party services. Optional at setup, required before connecting a 3rd-party service.",
+      "maxLength": 255
+     },
+     "content": {
+      "$ref": "#/components/schemas/Properties.PropertyContentWrite"
+     },
+     "country": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/Common.Scalars.country"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Country of the property. ISO 3166-1 alpha-2 country code. Part of the contact address passed to connected third-party services. Optional at setup, required before connecting a 3rd-party service."
+     },
+     "currency": {
+      "allOf": [
+       {
+        "$ref": "#/components/schemas/Common.Scalars.currency"
+       }
+      ],
+      "description": "Default currency for nested entities, and the property's default currency for connected third-party services."
+     },
+     "default_cancellation_policy_id": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/Common.Scalars.id"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "UUID of the property's default cancellation policy, or null."
+     },
+     "default_tax_set_id": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/Common.Scalars.id"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "UUID of the property's default tax set, or null."
+     },
+     "email": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/Common.Scalars.email"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Contact email. Passed to connected third-party services as the property's contact email. Optional at setup, required before connecting a 3rd-party service."
+     },
+     "facilities": {
+      "description": "Property Facility IDs to associate. See the Property Facilities endpoint for the available identifiers. In responses, facilities appear under relationships.",
+      "items": {
+       "$ref": "#/components/schemas/Common.Scalars.id"
+      },
+      "type": "array"
+     },
+     "group_id": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/Common.Scalars.id"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "UUID of the group to place the property in. Defaults to the user's Default Group when omitted, and is applied on create only. In responses the group appears under relationships."
+     },
+     "hotel_policy_id": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/Common.Scalars.id"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "UUID of the property's hotel policy, or null. Sending `null` clears it."
+     },
+     "latitude": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Latitude as a decimal string in the range −90..90 (max 7 decimals). Derived from the address when the property is saved without one. Part of the property coordinates passed to connected third-party services. Optional at setup, required before connecting a 3rd-party service.",
+      "maxLength": 11
+     },
+     "location_precision": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/Common.Scalars.nonNegativeInt"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Location precision, or null."
+     },
+     "logo_url": {
+      "anyOf": [
+       {
+        "format": "uri",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "URL to the property logo; copied into Channex media storage."
+     },
+     "longitude": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Longitude as a decimal string in the range −180..180 (max 7 decimals). Derived from the address when the property is saved without one. Part of the property coordinates passed to connected third-party services. Optional at setup, required before connecting a 3rd-party service.",
+      "maxLength": 12
+     },
+     "min_stay_type": {
+      "allOf": [
+       {
+        "$ref": "#/components/schemas/Properties.MinStayType"
+       }
+      ],
+      "deprecated": true,
+      "description": "Simplified Min Stay restriction handling for the property. Mirrors `settings.min_stay_type`: writing either attribute updates both."
+     },
+     "phone": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Contact phone. Digits, spaces, brackets and special characters; max 32 chars. Passed to connected third-party services as the property's contact phone. Optional at setup, required before connecting a 3rd-party service.",
+      "maxLength": 32
+     },
+     "property_type": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/Properties.PropertyType"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Type of the property, or null when it is not set. Sending `null` clears it.\n\n**Set this value — it affects billing. Use `hotel` for a hotel and `apartment`\nfor a vacation rental.**"
+     },
+     "settings": {
+      "$ref": "#/components/schemas/Properties.PropertySettingsWrite"
+     },
+     "state": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "State/region (max 255 chars). Part of the contact address passed to connected third-party services. Optional at setup, required before connecting a 3rd-party service.",
+      "maxLength": 255
+     },
+     "timezone": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/Common.Scalars.timezone"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Time zone of the property, or null when it is not set. Sending `null` clears it.\n\nTime zone name from the IANA Time Zone Database (the \"tz database\"), published at\nhttps://www.iana.org/time-zones — background at\nhttps://en.wikipedia.org/wiki/Tz_database. See the `/timezones` endpoint for the\nvalues this API accepts."
+     },
+     "title": {
+      "description": "Property title, as shown in the system.",
+      "maxLength": 255,
+      "type": "string"
+     },
+     "website": {
+      "anyOf": [
+       {
+        "format": "uri",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "URL to the property website."
+     },
+     "zip_code": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "ZIP/postal code (max 32 chars). Part of the contact address passed to connected third-party services. Optional at setup, required before connecting a 3rd-party service.",
+      "maxLength": 32
+     }
+    },
+    "type": "object"
+   },
+   "Properties.PropertyUpdateRequest": {
+    "description": "Request body accepted when updating a property.",
+    "properties": {
+     "property": {
+      "$ref": "#/components/schemas/Properties.PropertyUpdate"
+     }
+    },
+    "required": [
+     "property"
+    ],
+    "type": "object"
+   }
+  },
+  "securitySchemes": {
+   "UserApiKeyAuth": {
+    "description": "API key for programmatic access, sent in the `user-api-key` header.",
+    "in": "header",
+    "name": "user-api-key",
+    "type": "apiKey"
+   }
+  }
+ },
+ "info": {
+  "title": "Channex.io — Properties",
+  "version": "0.0.0"
+ },
+ "openapi": "3.1.0",
+ "paths": {
+  "/properties": {
+   "get": {
+    "description": "List properties. Results are paginated; the `meta` block carries the page, limit, total and ordering. Without `pagination[…]` and `order[…]`, the first 10 properties are returned ordered by title ascending.",
+    "operationId": "Properties_list",
+    "parameters": [
+     {
+      "$ref": "#/components/parameters/Properties.PropertyListParams.title"
+     },
+     {
+      "$ref": "#/components/parameters/Properties.PropertyListParams.city"
+     },
+     {
+      "$ref": "#/components/parameters/Properties.PropertyListParams.country"
+     },
+     {
+      "$ref": "#/components/parameters/Common.Pagination.PaginationParams.page"
+     },
+     {
+      "$ref": "#/components/parameters/Common.Pagination.PaginationParams.limit"
+     },
+     {
+      "$ref": "#/components/parameters/Properties.PropertyListParams.orderTitle"
+     },
+     {
+      "$ref": "#/components/parameters/Properties.PropertyListParams.orderInsertedAt"
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "description": "JSON:API document wrapping a collection of resources with pagination meta.",
+         "properties": {
+          "data": {
+           "items": {
+            "$ref": "#/components/schemas/Properties.PropertyListResource"
+           },
+           "type": "array"
+          },
+          "meta": {
+           "$ref": "#/components/schemas/Common.Pagination.PaginationMeta"
+          }
+         },
+         "required": [
+          "data",
+          "meta"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "The request has succeeded."
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Common.Errors.Unauthorized"
+        }
+       }
+      },
+      "description": "Authentication credentials are missing or invalid."
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "anyOf": [
+          {
+           "$ref": "#/components/schemas/Common.Errors.InvalidArguments"
+          },
+          {
+           "$ref": "#/components/schemas/Common.Errors.InvalidNestedArguments"
+          }
+         ]
+        }
+       }
+      },
+      "description": "The request has missing or invalid arguments; `details` lists the messages per argument."
+     }
+    },
+    "summary": "List properties",
+    "tags": [
+     "Properties"
+    ]
+   },
+   "post": {
+    "description": "Create a property. The created property is returned with `201 Created`.",
+    "operationId": "Properties_create",
+    "parameters": [],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/Properties.PropertyCreateRequest"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "201": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "description": "JSON:API document wrapping a single resource.",
+         "properties": {
+          "data": {
+           "$ref": "#/components/schemas/Properties.PropertyResource"
+          }
+         },
+         "required": [
+          "data"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "201 Created response wrapping a resource body."
+     },
+     "400": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Common.Errors.UnparsableRequest"
+        }
+       }
+      },
+      "description": "The request body could not be parsed as JSON."
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Common.Errors.Unauthorized"
+        }
+       }
+      },
+      "description": "Authentication credentials are missing or invalid."
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Common.Errors.ValidationError"
+        }
+       }
+      },
+      "description": "The request body failed validation."
+     }
+    },
+    "summary": "Create a property",
+    "tags": [
+     "Properties"
+    ]
+   }
+  },
+  "/properties/options": {
+   "get": {
+    "description": "List properties as lightweight options for selectors. Not paginated.",
+    "operationId": "Properties_options",
+    "parameters": [],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "description": "A plain data-array envelope without pagination — used by reference/dictionary endpoints.",
+         "properties": {
+          "data": {
+           "items": {
+            "$ref": "#/components/schemas/Properties.PropertyOption"
+           },
+           "type": "array"
+          }
+         },
+         "required": [
+          "data"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "The request has succeeded."
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Common.Errors.Unauthorized"
+        }
+       }
+      },
+      "description": "Authentication credentials are missing or invalid."
+     }
+    },
+    "summary": "List property options",
+    "tags": [
+     "Properties"
+    ]
+   }
+  },
+  "/properties/{id}": {
+   "delete": {
+    "description": "Delete a property by its identifier. Deletion is permanent — a removed property cannot be restored.",
+    "operationId": "Properties_delete",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "id",
+      "required": true,
+      "schema": {
+       "$ref": "#/components/schemas/Common.Scalars.id"
+      }
+     },
+     {
+      "description": "Delete the property even when it has connected channels. Without it, a property with at least one channel is refused.",
+      "explode": false,
+      "in": "query",
+      "name": "force",
+      "required": false,
+      "schema": {
+       "type": "boolean"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Common.JsonApi.SuccessMessage"
+        }
+       }
+      },
+      "description": "The request has succeeded."
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Common.Errors.Unauthorized"
+        }
+       }
+      },
+      "description": "Authentication credentials are missing or invalid."
+     },
+     "404": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Common.Errors.NotFound"
+        }
+       }
+      },
+      "description": "The requested resource does not exist."
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "anyOf": [
+          {
+           "$ref": "#/components/schemas/Common.Errors.InvalidArguments"
+          },
+          {
+           "$ref": "#/components/schemas/Common.Errors.ValidationError"
+          }
+         ]
+        }
+       }
+      },
+      "description": "The request has missing or invalid arguments; `details` lists the messages per argument."
+     }
+    },
+    "summary": "Delete a property",
+    "tags": [
+     "Properties"
+    ]
+   },
+   "get": {
+    "description": "Retrieve a property by its identifier.",
+    "operationId": "Properties_read",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "id",
+      "required": true,
+      "schema": {
+       "$ref": "#/components/schemas/Common.Scalars.id"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "description": "JSON:API document wrapping a single resource.",
+         "properties": {
+          "data": {
+           "$ref": "#/components/schemas/Properties.PropertyResource"
+          }
+         },
+         "required": [
+          "data"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "The request has succeeded."
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Common.Errors.Unauthorized"
+        }
+       }
+      },
+      "description": "Authentication credentials are missing or invalid."
+     },
+     "404": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Common.Errors.NotFound"
+        }
+       }
+      },
+      "description": "The requested resource does not exist."
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Common.Errors.InvalidArguments"
+        }
+       }
+      },
+      "description": "The request has missing or invalid arguments; `details` lists the messages per argument."
+     }
+    },
+    "summary": "Retrieve a property",
+    "tags": [
+     "Properties"
+    ]
+   },
+   "put": {
+    "description": "Update a property by its identifier. Attributes absent from the request are left unchanged. The updated property is returned.",
+    "operationId": "Properties_update",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "id",
+      "required": true,
+      "schema": {
+       "$ref": "#/components/schemas/Common.Scalars.id"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/Properties.PropertyUpdateRequest"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "description": "JSON:API document wrapping a single resource.",
+         "properties": {
+          "data": {
+           "$ref": "#/components/schemas/Properties.PropertyResource"
+          }
+         },
+         "required": [
+          "data"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "The request has succeeded."
+     },
+     "400": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Common.Errors.UnparsableRequest"
+        }
+       }
+      },
+      "description": "The request body could not be parsed as JSON."
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Common.Errors.Unauthorized"
+        }
+       }
+      },
+      "description": "Authentication credentials are missing or invalid."
+     },
+     "404": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Common.Errors.NotFound"
+        }
+       }
+      },
+      "description": "The requested resource does not exist."
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "anyOf": [
+          {
+           "$ref": "#/components/schemas/Common.Errors.InvalidArguments"
+          },
+          {
+           "$ref": "#/components/schemas/Common.Errors.ValidationError"
+          }
+         ]
+        }
+       }
+      },
+      "description": "The request has missing or invalid arguments; `details` lists the messages per argument."
+     }
+    },
+    "summary": "Update a property",
+    "tags": [
+     "Properties"
+    ]
+   }
+  }
+ },
+ "servers": [
+  {
+   "description": "Production server",
+   "url": "https://app.channex.io/api/v1",
+   "variables": {}
+  },
+  {
+   "description": "Staging server",
+   "url": "https://staging.channex.io/api/v1",
+   "variables": {}
+  }
+ ],
+ "tags": [
+  {
+   "description": "Manage Properties — the physical premises you sell: hotels, motels, lodges, cabins, chalets, apartments and the like. Each property has its own address and details, so create one property per premises rather than combining several into a single entry.",
+   "name": "Properties"
+  }
+ ]
+}

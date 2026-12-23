@@ -6,6 +6,11 @@ from fastapi.responses import Response
 
 from provider_lab.provider_gateway.helpers import apply_fault, auth_error, record_json
 from provider_lab.provider_gateway.traffic import TrafficCapture
+from provider_lab.providers.channex.channels import (
+    not_found,
+    register_airbnb_consent_page,
+    register_channel_routes,
+)
 from provider_lab.runtime import Runtime
 
 
@@ -348,4 +353,44 @@ def create_router(runtime: Runtime) -> APIRouter:
 
         return await execute(request, "ack_booking_revision", action)
 
-    return router
+    @router.get("/booking_revisions/{revision_id}")
+    async def get_booking_revision(revision_id: str, request: Request) -> Response:
+        return await get_resource(request, "get_booking_revision", "booking_revisions", revision_id)
+
+    @router.get("/properties/{resource_id}")
+    async def get_property(resource_id: str, request: Request) -> Response:
+        return await get_resource(request, "get_property", "properties", resource_id)
+
+    @router.get("/rate_plans/{resource_id}")
+    async def get_rate_plan(resource_id: str, request: Request) -> Response:
+        return await get_resource(request, "get_rate_plan", "rate_plans", resource_id)
+
+    @router.delete("/rate_plans/{resource_id}")
+    async def delete_rate_plan(resource_id: str, request: Request) -> Response:
+        async def action() -> tuple[Any, int, Any]:
+            async with runtime.state.lock:
+                removed = runtime.state.resources["channex"]["rate_plans"].pop(resource_id, None)
+            if removed is None:
+                return not_found(), 404, None
+            return {"meta": {"message": "Success"}}, 200, None
+
+        return await execute(request, "delete_rate_plan", action)
+
+    async def get_resource(
+        request: Request, operation: str, resource: str, resource_id: str
+    ) -> Response:
+        async def action() -> tuple[Any, int, Any]:
+            async with runtime.state.lock:
+                found = runtime.state.resources["channex"][resource].get(resource_id)
+            if found is None:
+                return not_found(), 404, None
+            return {"data": found}, 200, None
+
+        return await execute(request, operation, action)
+
+    register_channel_routes(router, runtime, execute)
+
+    outer = APIRouter()
+    outer.include_router(router)
+    register_airbnb_consent_page(outer, runtime)
+    return outer

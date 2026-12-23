@@ -145,10 +145,27 @@ class InMemoryStateStore:
                 "hotel_policies": {},
                 "cancellation_policies": {},
                 "property_facilities": {
-                    "facility-wifi": {"id": "facility-wifi", "title": "Wi-Fi"},
-                    "facility-parking": {"id": "facility-parking", "title": "Parking"},
+                    "facility-wifi": {
+                        "id": "facility-wifi",
+                        "type": "facility",
+                        "attributes": {
+                            "id": "facility-wifi",
+                            "title": "Wi-Fi",
+                            "category": "general",
+                        },
+                    },
+                    "facility-parking": {
+                        "id": "facility-parking",
+                        "type": "facility",
+                        "attributes": {
+                            "id": "facility-parking",
+                            "title": "Parking",
+                            "category": "parking",
+                        },
+                    },
                 },
                 "groups": {},
+                "group_properties": {},
                 "message_threads": {},
                 "booking_revisions": {},
                 "channels": {},

@@ -23,64 +23,94 @@ sources:
     - https://docs.channex.io/channel-api-examples/airbnb.md
     - https://docs.channex.io/api-v.1-documentation/channel-codes.md
 
+# Comparison with Channex staging (STA-51): scripts/verify_live.py --live. Same criteria as
+# Stripe: status code, Lab fields present on staging with the same JSON type, fields the API
+# reads, error codes. Staging returns more attributes than the Lab: those are not simulated.
+verification:
+  script: scripts/verify_live.py
+  runs:
+    - date: "2026-12-23"
+      run: "20261223202231"
+      environment: "Channex staging (staging.channex.io/api/v1)"
+      provider_api_version: "API v1 (Channex publishes no version number)"
+      report: "STA-51 document verifica-ambienti-prova"
+
 # status:
-#   implemented    the Lab simulates it; shapes not yet compared with Channex staging
-#   verified       the Lab's answer matched Channex staging (part (d), needs CEO approval)
+#   implemented    the Lab simulates it; shapes not (fully) compared with Channex staging
+#   verified       the Lab's answer matched Channex staging (verified_on: date of the run)
 #   not_simulated  the API calls it but the Lab does not serve it (reason required)
 # lab_only: true   served by the Lab but not called by the API on main (kept for older builds)
 operations:
   # Properties, rooms, rate plans
-  - { id: create_property, method: POST, path: /properties, status: implemented }
-  - { id: update_property, method: PUT, path: "/properties/{property_id}", status: implemented }
-  - { id: list_properties, method: GET, path: /properties, status: implemented }
-  - { id: get_property, method: GET, path: "/properties/{property_id}", status: implemented, lab_only: true,
+  - { id: create_property, method: POST, path: /properties, status: verified, verified_on: "2026-12-23" }
+  - { id: update_property, method: PUT, path: "/properties/{property_id}", status: verified, verified_on: "2026-12-23" }
+  - { id: list_properties, method: GET, path: /properties, status: verified, verified_on: "2026-12-23" }
+  - { id: get_property, method: GET, path: "/properties/{property_id}", status: verified, verified_on: "2026-12-23", lab_only: true,
       note: "Named in STA-12; not called by api main at 158cb40f3" }
-  - { id: create_room_type, method: POST, path: /room_types, status: implemented }
-  - { id: update_room_type, method: PUT, path: "/room_types/{room_type_id}", status: implemented }
-  - { id: create_rate_plan, method: POST, path: /rate_plans, status: implemented }
-  - { id: update_rate_plan, method: PUT, path: "/rate_plans/{rate_plan_id}", status: implemented }
-  - { id: get_rate_plan, method: GET, path: "/rate_plans/{rate_plan_id}", status: implemented }
-  - { id: delete_rate_plan, method: DELETE, path: "/rate_plans/{rate_plan_id}", status: implemented }
-  - { id: create_tax, method: POST, path: /taxes, status: implemented }
-  - { id: create_tax_set, method: POST, path: /tax_sets, status: implemented }
-  - { id: list_tax_sets, method: GET, path: /tax_sets, query: ["filter[property_id]"], status: implemented, lab_only: true }
+  - { id: create_room_type, method: POST, path: /room_types, status: verified, verified_on: "2026-12-23" }
+  - { id: update_room_type, method: PUT, path: "/room_types/{room_type_id}", status: verified, verified_on: "2026-12-23" }
+  - { id: create_rate_plan, method: POST, path: /rate_plans, status: verified, verified_on: "2026-12-23" }
+  - { id: update_rate_plan, method: PUT, path: "/rate_plans/{rate_plan_id}", status: verified, verified_on: "2026-12-23" }
+  - { id: get_rate_plan, method: GET, path: "/rate_plans/{rate_plan_id}", status: verified, verified_on: "2026-12-23" }
+  - { id: delete_rate_plan, method: DELETE, path: "/rate_plans/{rate_plan_id}", status: verified, verified_on: "2026-12-23" }
+  - { id: create_tax, method: POST, path: /taxes, status: verified, verified_on: "2026-12-23" }
+  - { id: create_tax_set, method: POST, path: /tax_sets, status: verified, verified_on: "2026-12-23" }
+  - { id: list_tax_sets, method: GET, path: /tax_sets, query: ["filter[property_id]"], status: verified, verified_on: "2026-12-23", lab_only: true }
   # ARI
-  - { id: push_restrictions, method: POST, path: /restrictions, status: implemented }
-  - { id: push_availability, method: POST, path: /availability, status: implemented }
-  - { id: get_availability, method: GET, path: /availability, status: implemented, lab_only: true }
+  - { id: push_restrictions, method: POST, path: /restrictions, status: verified, verified_on: "2026-12-23" }
+  - { id: push_availability, method: POST, path: /availability, status: verified, verified_on: "2026-12-23" }
+  - { id: get_availability, method: GET, path: /availability, status: verified, verified_on: "2026-12-23", lab_only: true }
   # Policies, facilities, groups
-  - { id: create_hotel_policy, method: POST, path: /hotel_policies, status: implemented }
-  - { id: update_hotel_policy, method: PUT, path: "/hotel_policies/{policy_id}", status: implemented }
-  - { id: create_cancellation_policy, method: POST, path: /cancellation_policies, status: implemented }
-  - { id: update_cancellation_policy, method: PUT, path: "/cancellation_policies/{policy_id}", status: implemented }
-  - { id: list_property_facilities, method: GET, path: /property_facilities, status: implemented }
-  - { id: create_group, method: POST, path: /groups, status: implemented }
-  - { id: update_group, method: PUT, path: "/groups/{group_id}", status: implemented }
-  - { id: add_property_to_group, method: POST, path: "/groups/{group_id}/properties/{property_id}", status: implemented }
-  - { id: create_one_time_token, method: POST, path: /auth/one_time_token, status: implemented, lab_only: true }
+  - { id: create_hotel_policy, method: POST, path: /hotel_policies, status: verified, verified_on: "2026-12-23" }
+  - { id: update_hotel_policy, method: PUT, path: "/hotel_policies/{policy_id}", status: verified, verified_on: "2026-12-23" }
+  - { id: create_cancellation_policy, method: POST, path: /cancellation_policies, status: verified, verified_on: "2026-12-23" }
+  - { id: update_cancellation_policy, method: PUT, path: "/cancellation_policies/{policy_id}", status: verified, verified_on: "2026-12-23" }
+  - { id: list_property_facilities, method: GET, path: /property_facilities, status: verified, verified_on: "2026-12-23" }
+  - { id: create_group, method: POST, path: /groups, status: verified, verified_on: "2026-12-23" }
+  - { id: update_group, method: PUT, path: "/groups/{group_id}", status: verified, verified_on: "2026-12-23" }
+  - { id: add_property_to_group, method: POST, path: "/groups/{group_id}/properties/{property_id}", status: verified, verified_on: "2026-12-23" }
+  - { id: create_one_time_token, method: POST, path: /auth/one_time_token, status: verified, verified_on: "2026-12-23", lab_only: true }
   # Messages
-  - { id: list_message_threads, method: GET, path: /message_threads, status: implemented }
-  - { id: get_message_thread, method: GET, path: "/message_threads/{thread_id}", status: implemented, lab_only: true }
-  - { id: list_thread_messages, method: GET, path: "/message_threads/{thread_id}/messages", status: implemented }
-  - { id: send_message, method: POST, path: "/message_threads/{thread_id}/messages", status: implemented }
-  - { id: close_thread, method: POST, path: "/message_threads/{thread_id}/close", status: implemented }
-  - { id: mark_no_reply, method: POST, path: "/message_threads/{thread_id}/no_reply_needed", status: implemented }
+  - { id: list_message_threads, method: GET, path: /message_threads, status: implemented,
+      verification: "2026-12-23: not verified, staging answers 403 forbidden to the API key (messaging not enabled)" }
+  - { id: get_message_thread, method: GET, path: "/message_threads/{thread_id}", status: implemented, lab_only: true,
+      verification: "2026-12-23: partial, only the 404 error shape matched (no thread owned by the verification)" }
+  - { id: list_thread_messages, method: GET, path: "/message_threads/{thread_id}/messages", status: implemented,
+      verification: "2026-12-23: partial, only the 404 for an unknown thread matched" }
+  - { id: send_message, method: POST, path: "/message_threads/{thread_id}/messages", status: implemented,
+      verification: "2026-12-23: not verified, writing to existing threads is not allowed" }
+  - { id: close_thread, method: POST, path: "/message_threads/{thread_id}/close", status: implemented,
+      verification: "2026-12-23: not verified, no thread owned by the verification" }
+  - { id: mark_no_reply, method: POST, path: "/message_threads/{thread_id}/no_reply_needed", status: implemented,
+      verification: "2026-12-23: not verified, no thread owned by the verification" }
   # Booking revisions
-  - { id: booking_revision_feed, method: GET, path: /booking_revisions/feed, status: implemented }
-  - { id: get_booking_revision, method: GET, path: "/booking_revisions/{revision_id}", status: implemented }
-  - { id: ack_booking_revision, method: POST, path: "/booking_revisions/{revision_id}/ack", status: implemented }
+  - { id: booking_revision_feed, method: GET, path: /booking_revisions/feed, status: implemented,
+      verification: "2026-12-23: partial, empty feed of the verification property matched; revision items not compared" }
+  - { id: get_booking_revision, method: GET, path: "/booking_revisions/{revision_id}", status: implemented,
+      verification: "2026-12-23: partial, only the 404 error shape matched" }
+  - { id: ack_booking_revision, method: POST, path: "/booking_revisions/{revision_id}/ack", status: implemented,
+      verification: "2026-12-23: not verified, acking existing revisions would change staging" }
   # Channel connections (validated against the official spec by tests/test_channex_official_schema.py)
-  - { id: test_channel_connection, method: POST, path: /channels/test_connection, status: implemented }
-  - { id: channel_mapping_details, method: POST, path: /channels/mapping_details, status: implemented }
-  - { id: channel_connection_details, method: POST, path: /channels/connection_details, status: implemented }
-  - { id: create_channel, method: POST, path: /channels, status: implemented }
+  - { id: test_channel_connection, method: POST, path: /channels/test_connection, status: implemented,
+      verification: "2026-12-23: not verified, probes a real OTA hotel id" }
+  - { id: channel_mapping_details, method: POST, path: /channels/mapping_details, status: implemented,
+      verification: "2026-12-23: not verified, probes a real OTA hotel id" }
+  - { id: channel_connection_details, method: POST, path: /channels/connection_details, status: implemented,
+      verification: "2026-12-23: not verified, probes a real OTA hotel id" }
+  - { id: create_channel, method: POST, path: /channels, status: implemented,
+      verification: "2026-12-23: not verified, creating OTA connections is not allowed" }
   - { id: list_channels, method: GET, path: /channels, status: implemented, lab_only: true,
+      verification: "2026-12-23: not verified, existing channels are not synthetic data",
       note: "Named in STA-12 (needed by STA-15 T3.4); not called by api main at 158cb40f3" }
-  - { id: get_channel, method: GET, path: "/channels/{channel_id}", status: implemented }
-  - { id: activate_channel, method: POST, path: "/channels/{channel_id}/activate", status: implemented }
-  - { id: airbnb_listings, method: GET, path: "/channels/{channel_id}/action/listings", status: implemented }
-  - { id: map_airbnb_listing, method: POST, path: "/channels/{channel_id}/mappings", status: implemented }
-  - { id: airbnb_connection_link, method: POST, path: /meta/airbnb/connection_link, status: implemented }
+  - { id: get_channel, method: GET, path: "/channels/{channel_id}", status: implemented,
+      verification: "2026-12-23: partial, only the 404 error shape matched" }
+  - { id: activate_channel, method: POST, path: "/channels/{channel_id}/activate", status: implemented,
+      verification: "2026-12-23: not verified, activating OTA channels is not allowed" }
+  - { id: airbnb_listings, method: GET, path: "/channels/{channel_id}/action/listings", status: implemented,
+      verification: "2026-12-23: not verified, needs an authorised Airbnb account" }
+  - { id: map_airbnb_listing, method: POST, path: "/channels/{channel_id}/mappings", status: implemented,
+      verification: "2026-12-23: not verified, needs an authorised Airbnb account" }
+  - { id: airbnb_connection_link, method: POST, path: /meta/airbnb/connection_link, status: verified, verified_on: "2026-12-23" }
 
 channel_scenarios:
   # Synthetic hotels: src/provider_lab/providers/channex/scenarios.py (dataset "ota_hotels").
@@ -90,7 +120,7 @@ channel_scenarios:
     not_ready_hotels: ["BookingCom:1000009", "any unknown hotel_id"]
     rules: "one connection per hotel_id; read-only OTA rates refused in a mapping; activation needs a mapping"
   airbnb_authorization_link:
-    adapter: AirBNB   # code ABB; adapter string not yet verified on staging
+    adapter: AirBNB   # code ABB; adapter string not verified (no authorised Airbnb account)
     consent_page: "GET /channex/lab/airbnb/authorize/{link_id}?decision=allow|deny"
     redirects: "redirect_uri?success=true&channel_id=..&token=.. | failure_redirect_uri?success=false"
     link_validity: "2 hours of Lab clock time, single use"

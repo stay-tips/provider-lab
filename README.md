@@ -163,6 +163,29 @@ next day.
 
 The complete product boundary and delivery phases remain in [SPEC.md](SPEC.md).
 
+## Verification against the real test environments
+
+`scripts/verify_live.py` sends the same synthetic requests to the Lab (in process) and to the
+providers' test environments, and compares status codes, response structure and types, the
+fields the API reads and error codes (for AlloggiatiWeb also the SOAP envelope and the official
+tables). Without `--live` it only prints the plan: it makes no network call, so it never runs in
+CI or in the nightly suite.
+
+```bash
+.venv/bin/python scripts/verify_live.py                       # plan only
+.venv/bin/python scripts/verify_live.py --live \
+  --env-file ../api/.env --env-file ../api/.env.local --out var/verify-live
+```
+
+Guards checked before any call: the Stripe key must start with `sk_test_`/`rk_test_`, the Channex
+base URL host must be `staging.channex.io`, and the AlloggiatiWeb client can only build
+`GenerateToken`, `Authentication_Test`, `Test` (dry run) and `Tabella` (`Send` and `Ricevuta`
+are not implemented). Objects written to Channex staging carry the `PLAB-VERIFY-` prefix and are
+removed at the end; the report holds shapes only, with identifiers and secrets masked. Calls to
+the real environments need the CEO's approval (granted for test environments and synthetic data
+on 2026-12-23, STA-51). Operations that matched are marked `verified` in
+`contracts/reference/*/consumed-surface.yaml`, with date, environment and provider API version.
+
 ## Contract references
 
 Provider-only consumer contracts live in `contracts/reference/`, separated from implementation

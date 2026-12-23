@@ -101,7 +101,13 @@ def normalize(path: str) -> str:
 def python_files(base: Path):
     for path in sorted(base.rglob("*.py")):
         relative = path.relative_to(base)
-        if EXCLUDED_DIRS.intersection(relative.parts[:-1]) or path.name.startswith("test_"):
+        directories = relative.parts[:-1]
+        if (
+            EXCLUDED_DIRS.intersection(directories)
+            # hidden directories: .venv-old, local worktrees (.worktrees, .claude), .local
+            or any(part.startswith(".") for part in directories)
+            or path.name.startswith("test_")
+        ):
             continue
         yield path, relative
 

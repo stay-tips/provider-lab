@@ -161,7 +161,7 @@ def test_record_validation_reports_official_format_and_field_errors(clients):
     values = local_values(tested.text)
     assert values["SchedineValide"] == ["1"]
     assert values["ErroreCod"] == ["", "11", "12", ""]
-    assert "Dimensione riga errata" in values["ErroreDettaglio"][1]
+    assert values["ErroreDettaglio"][1] == "Dimensione Riga errata"
     assert values["ErroreDettaglio"][2] == "Sesso deve essere 1 o 2"
 
     state = management.get("/api/providers/alloggiatiweb/state").json()
@@ -205,7 +205,8 @@ def test_apartment_lifecycle_file_unico_and_invalid_or_expired_token(clients):
 
     management.put("/api/clock", json={"now": "2026-01-01T01:00:00Z"})
     expired = call(provider, "Authentication_Test", auth(token_value))
-    assert local_values(expired.text)["ErroreDes"] == ["AUTENTICAZIONE_NON_VALIDA"]
+    assert local_values(expired.text)["ErroreDes"] == ["ERRORE_AUTENTICAZIONE"]
+    assert local_values(expired.text)["ErroreCod"] == ["9"]
 
 
 def test_invalid_soap_body_returns_fault(clients):
@@ -315,3 +316,32 @@ def test_every_operation_answers_in_soap11_and_soap12(clients):
             # Ricevuta has no submissions on 2025-12-31: only a business error is expected.
             expected = "false" if operation == "Ricevuta" else "true"
             assert outcomes[0] == expected, (operation, response.text)
+
+
+def test_live_verified_answers(clients):
+    """Behaviour compared with the live service on 2026-12-23 (STA-51, scripts/verify_live.py)."""
+    provider, management = clients
+    refused = call(provider, "GenerateToken", f"<a:Utente>{USER}</a:Utente><a:WsKey>k</a:WsKey>")
+    values = local_values(refused.text)
+    assert "GenerateTokenResult" not in values
+    assert (values["ErroreCod"], values["ErroreDes"]) == (["4"], ["PASSWORD_NON_VALIDA"])
+
+    elenco = f"<a:ElencoSchedine><a:string>{record()}</a:string></a:ElencoSchedine>"
+    wrong_token = local_values(call(provider, "Test", auth("wrong") + elenco).text)
+    assert wrong_token["ErroreCod"] == ["9"]
+    assert "result" not in wrong_token
+
+    # Arrival 01/01/2026: accepted today and tomorrow (Italian date), refused afterwards.
+    management.put("/api/clock", json={"now": "2026-01-02T12:00:00Z"})
+    token_value = token(provider)
+    assert local_values(call(provider, "Test", auth(token_value) + elenco).text)[
+        "SchedineValide"
+    ] == ["1"]
+    management.put("/api/clock", json={"now": "2026-01-02T23:30:00Z"})  # 03/01 in Italy
+    token_value = token(provider)
+    late = local_values(call(provider, "Test", auth(token_value) + elenco).text)
+    assert late["SchedineValide"] == ["0"]
+    assert late["ErroreDettaglio"][-1] == "Data di Arrivo Errata"
+
+    errors = call(provider, "Tabella", auth(token_value) + "<a:tipo>TipoErrore</a:tipo>")
+    assert "9;ERRORE_AUTENTICAZIONE" in local_values(errors.text)["CSV"][0]

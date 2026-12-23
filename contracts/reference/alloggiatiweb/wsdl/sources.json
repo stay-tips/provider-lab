@@ -6,7 +6,12 @@
  "obtained_from": "stay-tips/api integrations/compliance/alloggiati/wsdl/service.wsdl, vendored in api commit e6768038b (2026-06-13); copied from api main 158cb40f3",
  "copied_at": "2026-12-23",
  "published_version": null,
- "note": "The service publishes no version number: the SHA-256 is the effective version. Not re-downloaded from the official host, because calls to provider hosts need the CEO's approval (STA-12 (d)).",
+ "note": "The service publishes no version number: the SHA-256 is the effective version.",
  "wsdl_operations": 36,
- "sha256": "36d5279a0577f0b116ac74f6664246532685bc0178b1d6c6a1f7926c11235cab"
+ "sha256": "36d5279a0577f0b116ac74f6664246532685bc0178b1d6c6a1f7926c11235cab",
+ "verified_against_official_host": {
+  "date": "2026-12-23",
+  "result": "byte-identical (same SHA-256) to https://alloggiatiweb.poliziadistato.it/service/Service.asmx?wsdl",
+  "task": "STA-51"
+ }
 }

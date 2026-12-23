@@ -14,6 +14,55 @@ from provider_lab.runtime import Runtime
 STRIPE_API_VERSION = "2026-02-25.clover"
 
 
+CAPTURABLE = {"requires_capture"}
+CANCELABLE = {
+    "requires_payment_method",
+    "requires_capture",
+    "requires_reauthorization",
+    "requires_confirmation",
+    "requires_action",
+    "expired",
+    "processing",
+}
+MISSING_API_KEY = (
+    "You did not provide an API key. You need to provide your API key in the Authorization "
+    "header, using Bearer auth (e.g. 'Authorization: Bearer YOUR_SECRET_KEY'). See "
+    "https://stripe.com/docs/api#authentication for details, or we can help at "
+    "https://support.stripe.com/."
+)
+
+
+def nested(payload: dict[str, Any], name: str) -> dict[str, Any]:
+    """``metadata[key]=value`` form fields as a dict (stripe-python's encoding)."""
+    prefix = f"{name}["
+    return {
+        key.removeprefix(prefix).removesuffix("]"): value
+        for key, value in payload.items()
+        if key.startswith(prefix)
+    }
+
+
+def listed(payload: dict[str, Any], name: str) -> list[Any]:
+    """``name[0]=a&name[1]=b`` (or repeated ``name[]``) form fields as a list."""
+    values = nested(payload, name)
+    if name in payload:
+        values = {"": payload[name]}
+    flat: list[Any] = []
+    for value in values.values():
+        flat.extend(value if isinstance(value, list) else [value])
+    return flat
+
+
+def truthy(value: Any) -> bool:
+    return str(value).lower() == "true"
+
+
+def money(amount: int, currency: str) -> str:
+    symbol = {"eur": "€", "usd": "$", "gbp": "£"}.get(currency.lower())
+    value = f"{amount / 100:,.2f}"
+    return f"{symbol}{value}" if symbol else f"{value} {currency.upper()}"
+
+
 def version_error(requested: str) -> dict[str, Any]:
     return {
         "error": {
@@ -47,12 +96,7 @@ def create_router(runtime: Runtime) -> APIRouter:
                 capture,
                 provider="stripe",
                 operation=operation,
-                body={
-                    "error": {
-                        "type": "invalid_request_error",
-                        "message": "Invalid API Key provided",
-                    }
-                },
+                body={"error": {"type": "invalid_request_error", "message": MISSING_API_KEY}},
             )
         requested_version = request.headers.get("stripe-version")
         if requested_version and requested_version != STRIPE_API_VERSION:
@@ -100,6 +144,27 @@ def create_router(runtime: Runtime) -> APIRouter:
     def stripe_id(prefix: str) -> str:
         return runtime.state.next_id(prefix).replace("-", "_", 1)
 
+    def unexpected_state(message: str) -> dict[str, Any]:
+        return {
+            "error": {
+                "type": "invalid_request_error",
+                "code": "payment_intent_unexpected_state",
+                "message": message,
+            }
+        }
+
+    def order(status: str) -> int:
+        """The status order of Stripe's ``cancel`` refusal message."""
+        return [
+            "requires_payment_method",
+            "requires_capture",
+            "requires_reauthorization",
+            "requires_confirmation",
+            "requires_action",
+            "expired",
+            "processing",
+        ].index(status)
+
     async def create_idempotent(
         request: Request,
         *,
@@ -130,6 +195,14 @@ def create_router(runtime: Runtime) -> APIRouter:
 
         return await execute(request, operation, action)
 
+    def payment_method(value: Any) -> str | None:
+        """A test token such as ``pm_card_visa`` becomes a new PaymentMethod, like in Stripe."""
+        if not value:
+            return None
+        if str(value).startswith("pm_card_"):
+            return stripe_id("pm")
+        return str(value)
+
     @router.post("/customers")
     async def create_customer(request: Request) -> Response:
         def build(resource_id: str, payload: dict[str, Any]) -> dict[str, Any]:
@@ -138,11 +211,7 @@ def create_router(runtime: Runtime) -> APIRouter:
                 "object": "customer",
                 "email": payload.get("email"),
                 "name": payload.get("name"),
-                "metadata": {
-                    key.removeprefix("metadata[").removesuffix("]"): value
-                    for key, value in payload.items()
-                    if key.startswith("metadata[")
-                },
+                "metadata": nested(payload, "metadata"),
             }
 
         return await create_idempotent(
@@ -156,12 +225,22 @@ def create_router(runtime: Runtime) -> APIRouter:
     @router.post("/setup_intents")
     async def create_setup_intent(request: Request) -> Response:
         def build(resource_id: str, payload: dict[str, Any]) -> dict[str, Any]:
+            method = payment_method(payload.get("payment_method"))
+            if method is None:
+                status = "requires_payment_method"
+            else:
+                status = "succeeded" if truthy(payload.get("confirm")) else "requires_confirmation"
             return {
                 "id": resource_id,
                 "object": "setup_intent",
+                "cancellation_reason": None,
                 "client_secret": f"{resource_id}_secret_synthetic",
                 "customer": payload.get("customer"),
-                "status": "requires_payment_method",
+                "livemode": False,
+                "metadata": nested(payload, "metadata"),
+                "payment_method": method,
+                "payment_method_types": listed(payload, "payment_method_types") or ["card"],
+                "status": status,
                 "usage": payload.get("usage", "off_session"),
             }
 
@@ -176,18 +255,33 @@ def create_router(runtime: Runtime) -> APIRouter:
     @router.post("/payment_intents")
     async def create_payment_intent(request: Request) -> Response:
         def build(resource_id: str, payload: dict[str, Any]) -> dict[str, Any]:
+            """Off-session ``confirm=true`` with a card: authorised at once (test cards)."""
             amount = int(payload.get("amount", 0))
+            method = payment_method(payload.get("payment_method"))
+            manual = payload.get("capture_method") == "manual"
+            confirmed = method is not None and truthy(payload.get("confirm"))
+            if not confirmed:
+                status = "requires_payment_method" if method is None else "requires_confirmation"
+            else:
+                status = "requires_capture" if manual else "succeeded"
             return {
                 "id": resource_id,
                 "object": "payment_intent",
                 "amount": amount,
-                "amount_capturable": amount if payload.get("capture_method") == "manual" else 0,
-                "amount_received": 0,
-                "capture_method": payload.get("capture_method", "automatic"),
+                "amount_capturable": amount if status == "requires_capture" else 0,
+                "amount_received": amount if status == "succeeded" else 0,
+                "canceled_at": None,
+                "cancellation_reason": None,
+                "capture_method": payload.get("capture_method", "automatic_async"),
                 "client_secret": f"{resource_id}_secret_synthetic",
                 "currency": payload.get("currency", "eur"),
                 "customer": payload.get("customer"),
-                "status": "requires_confirmation",
+                "latest_charge": stripe_id("ch") if confirmed else None,
+                "livemode": False,
+                "metadata": nested(payload, "metadata"),
+                "payment_method": method,
+                "payment_method_types": listed(payload, "payment_method_types") or ["card"],
+                "status": status,
             }
 
         return await create_idempotent(
@@ -202,7 +296,7 @@ def create_router(runtime: Runtime) -> APIRouter:
         request: Request,
         intent_id: str,
         operation: str,
-        mutate: Callable[[dict[str, Any], dict[str, Any]], None] | None = None,
+        mutate: Callable[[dict[str, Any], dict[str, Any]], dict[str, Any] | None] | None = None,
     ) -> Response:
         async def action() -> tuple[Any, int, Any]:
             payload = await form(request) if request.method == "POST" else {}
@@ -215,13 +309,14 @@ def create_router(runtime: Runtime) -> APIRouter:
                                 "type": "invalid_request_error",
                                 "code": "resource_missing",
                                 "message": f"No such payment_intent: '{intent_id}'",
+                                "param": "intent",
                             }
                         },
                         404,
                         payload,
                     )
-                if mutate:
-                    mutate(intent, payload)
+                if mutate and (refused := mutate(intent, payload)) is not None:
+                    return refused, 400, payload
                 result = dict(intent)
             return result, 200, payload
 
@@ -233,20 +328,35 @@ def create_router(runtime: Runtime) -> APIRouter:
 
     @router.post("/payment_intents/{intent_id}/capture")
     async def capture_payment_intent(intent_id: str, request: Request) -> Response:
-        def capture(intent: dict[str, Any], payload: dict[str, Any]) -> None:
-            amount = int(payload.get("amount_to_capture", intent["amount"]))
+        def capture(intent: dict[str, Any], payload: dict[str, Any]) -> dict[str, Any] | None:
+            if intent["status"] not in CAPTURABLE:
+                return unexpected_state(
+                    "This PaymentIntent could not be captured because it has a status of "
+                    f"{intent['status']}. Only a PaymentIntent with one of the following "
+                    "statuses may be captured: requires_capture."
+                )
+            amount = int(payload.get("amount_to_capture", intent["amount_capturable"]))
             intent["amount_received"] = amount
             intent["amount_capturable"] = 0
             intent["status"] = "succeeded"
+            return None
 
         return await payment_intent_action(request, intent_id, "capture_payment_intent", capture)
 
     @router.post("/payment_intents/{intent_id}/cancel")
     async def cancel_payment_intent(intent_id: str, request: Request) -> Response:
-        def cancel(intent: dict[str, Any], payload: dict[str, Any]) -> None:
+        def cancel(intent: dict[str, Any], payload: dict[str, Any]) -> dict[str, Any] | None:
+            if intent["status"] not in CANCELABLE:
+                return unexpected_state(
+                    "You cannot cancel this PaymentIntent because it has a status of "
+                    f"{intent['status']}. Only a PaymentIntent with one of the following "
+                    f"statuses may be canceled: {', '.join(sorted(CANCELABLE, key=order))}."
+                )
             intent["status"] = "canceled"
+            intent["canceled_at"] = int(runtime.state.clock.now().timestamp())
             intent["cancellation_reason"] = payload.get("cancellation_reason")
             intent["amount_capturable"] = 0
+            return None
 
         return await payment_intent_action(request, intent_id, "cancel_payment_intent", cancel)
 
@@ -271,15 +381,13 @@ def create_router(runtime: Runtime) -> APIRouter:
             build=build,
         )
 
-    def refund_metadata(payload: dict[str, Any]) -> dict[str, Any]:
-        return {
-            key.removeprefix("metadata[").removesuffix("]"): value
-            for key, value in payload.items()
-            if key.startswith("metadata[")
-        }
-
-    def invalid_request(code: str, message: str, param: str | None = None) -> dict[str, Any]:
-        error = {"type": "invalid_request_error", "code": code, "message": message}
+    def invalid_request(
+        code: str | None, message: str, param: str | None = None
+    ) -> dict[str, Any]:
+        """Stripe omits ``code`` on some refusals (refund amount, missing parameter)."""
+        error: dict[str, Any] = {"type": "invalid_request_error", "message": message}
+        if code:
+            error["code"] = code
         if param:
             error["param"] = param
         return {"error": error}
@@ -294,26 +402,42 @@ def create_router(runtime: Runtime) -> APIRouter:
         def validate(payload: dict[str, Any]) -> tuple[dict[str, Any], int] | None:
             intent_id = payload.get("payment_intent")
             if not intent_id:
-                message = "One of the following params should be provided: charge, payment_intent."
-                return invalid_request("parameter_missing", message, "payment_intent"), 400
+                message = (
+                    "One of the following params should be provided for this request: "
+                    "payment_intent or charge."
+                )
+                return invalid_request(None, message), 400
             intent = runtime.state.resources["stripe"]["payment_intents"].get(intent_id)
             if intent is None:
                 message = f"No such payment_intent: '{intent_id}'"
                 return invalid_request("resource_missing", message, "payment_intent"), 404
+            charge = intent.get("latest_charge")
+            if intent.get("status") != "succeeded":
+                if charge:
+                    message = (
+                        f"This uncaptured Charge was created by a PaymentIntent ({intent_id}). "
+                        "You must cancel the PaymentIntent to reverse the authorization instead "
+                        "of refunding the Charge directly. For more information, see "
+                        "https://stripe.com/docs/payments/place-a-hold-on-a-payment-method"
+                    )
+                else:
+                    message = f"PaymentIntent {intent_id} does not have a successful charge."
+                return invalid_request(None, message), 400
             remaining = unrefunded(intent)
-            if intent.get("status") != "succeeded" or remaining <= 0:
-                message = f"PaymentIntent {intent_id} has no charge left to refund."
+            if remaining <= 0:
+                message = f"Charge {charge} has already been refunded."
                 return invalid_request("charge_already_refunded", message), 400
             amount = payload.get("amount")
             if amount is not None and (not str(amount).isdigit() or int(amount) <= 0):
-                return invalid_request(
-                    "parameter_invalid_integer", "Invalid integer", "amount"
-                ), 400
+                message = "This value must be greater than or equal to 1."
+                return invalid_request("parameter_invalid_integer", message, "amount"), 400
             if amount is not None and int(amount) > remaining:
+                currency = intent.get("currency", "eur")
                 message = (
-                    f"Refund amount ({amount}) is greater than unrefunded amount ({remaining})."
+                    f"Refund amount ({money(int(amount), currency)}) is greater than "
+                    f"charge amount ({money(remaining, currency)})"
                 )
-                return invalid_request("amount_too_large", message, "amount"), 400
+                return invalid_request(None, message, "amount"), 400
             return None
 
         def build(resource_id: str, payload: dict[str, Any]) -> dict[str, Any]:
@@ -324,10 +448,12 @@ def create_router(runtime: Runtime) -> APIRouter:
                 "id": resource_id,
                 "object": "refund",
                 "amount": amount,
+                "charge": intent.get("latest_charge"),
                 "currency": intent.get("currency", "eur"),
                 "payment_intent": intent["id"],
+                "payment_method": intent.get("payment_method"),
                 "reason": payload.get("reason"),
-                "metadata": refund_metadata(payload),
+                "metadata": nested(payload, "metadata"),
                 "status": "succeeded",
             }
 

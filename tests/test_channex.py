@@ -40,23 +40,32 @@ def test_channex_resource_and_ari_surface(clients):
     assert provider.get(
         f"/channex/api/v1/tax_sets?filter[property_id]={property_id}", headers=HEADERS
     ).json()["data"]
-    assert (
-        provider.post(
-            "/channex/api/v1/restrictions",
-            headers=HEADERS,
-            json={"values": [{"property_id": property_id, "rate": 10000}]},
-        ).status_code
-        == 200
+    restrictions = provider.post(
+        "/channex/api/v1/restrictions",
+        headers=HEADERS,
+        json={"values": [{"property_id": property_id, "rate": 10000}]},
     )
-    assert (
-        provider.post(
-            "/channex/api/v1/availability",
-            headers=HEADERS,
-            json={"values": [{"property_id": property_id, "availability": 2}]},
-        ).status_code
-        == 200
+    assert restrictions.status_code == 200
+    assert restrictions.json()["data"][0]["type"] == "task"
+    assert restrictions.json()["meta"] == {"message": "Success"}
+    day = {"date_from": "2027-02-21", "date_to": "2027-02-22"}
+    room_type_id = created["room_types"]
+    availability = provider.post(
+        "/channex/api/v1/availability",
+        headers=HEADERS,
+        json={
+            "values": [
+                {"property_id": property_id, "room_type_id": room_type_id, "availability": 2, **day}
+            ]
+        },
     )
-    assert provider.get("/channex/api/v1/availability", headers=HEADERS).json()["data"]
+    assert availability.status_code == 200
+    grid = provider.get(
+        "/channex/api/v1/availability"
+        f"?filter[property_id]={property_id}&filter[date][gte]=2027-02-22",
+        headers=HEADERS,
+    ).json()["data"]
+    assert grid == {room_type_id: {"2027-02-22": 2}}
 
     state = management.get("/api/providers/channex/state").json()
     assert property_id in state["properties"]
@@ -73,19 +82,23 @@ def test_channex_groups_messages_and_token(clients):
         headers=HEADERS,
         json={"property": {"title": "Hotel"}},
     ).json()["data"]
-    assert (
-        provider.post(
-            f"/channex/api/v1/groups/{group['id']}/properties/{prop['id']}", headers=HEADERS
-        ).status_code
-        == 200
-    )
+    association = f"/channex/api/v1/groups/{group['id']}/properties/{prop['id']}"
+    added = provider.post(association, headers=HEADERS)
+    assert added.status_code == 200
+    assert added.json() == {"meta": {"message": "Success"}}
+    again = provider.post(association, headers=HEADERS)
+    assert again.status_code == 422
+    assert again.json()["errors"]["code"] == "validation_error"
 
     token = provider.post(
         "/channex/api/v1/auth/one_time_token",
         headers=HEADERS,
         json={"one_time_token": {"property_id": prop["id"], "username": "dev"}},
-    ).json()["data"]
-    assert token["token"].startswith("chx-token-")
+    )
+    assert token.status_code == 200
+    assert token.json()["data"]["token"].startswith("chx-token-")
+    missing_thread = "/channex/api/v1/message_threads/missing/messages"
+    assert provider.get(missing_thread, headers=HEADERS).status_code == 404
 
     sent = provider.post(
         "/channex/api/v1/message_threads/thread-1/messages",
@@ -109,7 +122,58 @@ def test_channex_groups_messages_and_token(clients):
 
 def test_channex_requires_api_key(clients):
     provider, _ = clients
-    assert provider.get("/channex/api/v1/properties").status_code == 401
+    refused = provider.get("/channex/api/v1/properties")
+    assert refused.status_code == 401
+    assert refused.json() == {"errors": {"code": "unauthorized", "title": "Unauthorized"}}
+
+
+def test_channex_answers_like_staging(clients):
+    """Shapes compared with Channex staging on 2026-12-23 (STA-51, scripts/verify_live.py)."""
+    provider, _ = clients
+    blank_title = provider.post(
+        "/channex/api/v1/properties", headers=HEADERS, json={"property": {"currency": "EUR"}}
+    )
+    assert blank_title.status_code == 422
+    assert blank_title.json()["errors"]["details"] == {"title": ["can't be blank"]}
+
+    prop = provider.post(
+        "/channex/api/v1/properties",
+        headers=HEADERS,
+        json={"property": {"title": "Hotel", "phone": "", "facilities": ["facility-wifi"]}},
+    ).json()["data"]
+    assert prop["type"] == "property"
+    assert prop["attributes"]["id"] == prop["id"]
+    assert prop["attributes"]["phone"] is None
+    assert "facilities" not in prop["attributes"]
+
+    room = provider.post(
+        "/channex/api/v1/room_types",
+        headers=HEADERS,
+        json={"room_type": {"title": "Room", "property_id": prop["id"]}},
+    ).json()["data"]
+    assert room["type"] == "room_type"
+    assert "property_id" not in room["attributes"]
+    assert room["relationships"]["property"]["data"] == {"id": prop["id"], "type": "property"}
+
+    plan = provider.post(
+        "/channex/api/v1/rate_plans",
+        headers=HEADERS,
+        json={
+            "rate_plan": {
+                "title": "Base",
+                "property_id": prop["id"],
+                "room_type_id": room["id"],
+                "options": [{"occupancy": 2, "is_primary": True, "rate": 10000}],
+                "cancellation_policy_logic": "free",
+            }
+        },
+    ).json()["data"]
+    assert plan["attributes"]["options"][0]["rate"] == "100.00"
+    assert "cancellation_policy_logic" not in plan["attributes"]
+    assert plan["relationships"]["room_type"]["data"]["id"] == room["id"]
+
+    facilities = provider.get("/channex/api/v1/property_facilities", headers=HEADERS).json()
+    assert {f["attributes"]["title"] for f in facilities["data"]} == {"Wi-Fi", "Parking"}
 
 
 def test_channex_booking_feed_can_be_seeded_through_dataset_control(clients):

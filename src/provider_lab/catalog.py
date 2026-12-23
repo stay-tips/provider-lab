@@ -86,6 +86,7 @@ PROVIDERS = {
             "capture_payment_intent",
             "cancel_payment_intent",
             "create_transfer",
+            "create_refund",
         ],
     },
     "alloggiatiweb": {

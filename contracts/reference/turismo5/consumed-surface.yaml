@@ -10,6 +10,10 @@ sources:
     - ../api/integrations/compliance/turismo5/submission_service.py
   official_endpoint_registry:
     - ../api/integrations/compliance/turismo5/endpoints.py
+  # Official WSDL: not pinned yet. Neither the API nor the docs ship a copy, and downloading
+  # checkinV2?wsdl calls a regional host (sandbox q-veneto included), which needs the CEO's
+  # explicit approval (STA-12 (d)).
+  official_wsdl: null
 protocol:
   wsdl:
     method: GET

@@ -168,6 +168,7 @@ class InMemoryStateStore:
                 "setup_intents": {},
                 "payment_intents": {},
                 "transfers": {},
+                "refunds": {},
                 "idempotency": {},
             },
             "alloggiatiweb": {

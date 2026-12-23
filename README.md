@@ -57,7 +57,7 @@ the container is recreated.
 | Provider | Lab status | Protocol | Local prefix | Operations |
 |---|---|---|---|---:|
 | Apify | Implemented | HTTP JSON | `/apify/v2` | 3 |
-| Channex | Implemented | HTTP JSON | `/channex/api/v1` | 30 |
+| Channex | Implemented: whole property, inventory, ARI, channels, Messages app, webhooks | HTTP JSON | `/channex/api/v1` | 93 |
 | OpenAPI SDI | Implemented | HTTP JSON/XML + OAuth | `/sdi` | 10 workflows / 13 routes |
 | Turismo5 / ROSS1000 | Implemented | SOAP 1.1/WSDL | `/turismo5/service` | 2 |
 | Stripe | Implemented | HTTP form/JSON | `/stripe/v1` | 7 |
@@ -185,6 +185,29 @@ removed at the end; the report holds shapes only, with identifiers and secrets m
 the real environments need the CEO's approval (granted for test environments and synthetic data
 on 2026-12-23, STA-51). Operations that matched are marked `verified` in
 `contracts/reference/*/consumed-surface.yaml`, with date, environment and provider API version.
+
+### Channex: what the verification covers (STA-54)
+
+For Channex the Lab reproduces the whole resource as staging answers it, defaults included, not
+only the fields the API reads: the property's Edit, Content (photos), Settings, Policies, Tax
+Sets, Taxes and Webhooks sections and its deletion; room types and rate plans; availability,
+restrictions and prices written and read by date range; groups; the application catalogue and
+the Messages app installation; message threads (403 `forbidden` while no property of the account
+has the Messages app); channels with their mapping, activation, deactivation and deletion.
+Catalogues read from staging (facilities, applications, channel adapters) are in
+`src/provider_lab/providers/channex/data/`. Message threads come only from OTAs: in the Lab
+`POST /channex/lab/guest_messages` plays the guest.
+
+Rules of the Channex run, on top of the `PLAB-VERIFY-` prefix and the final sweep:
+
+- the Messages app is installed only on the run's own property;
+- webhooks and the Open Channel connection point only at `https://example.com/plab-verify`;
+- channels are created only on the run's own property; the only OTA hotel probed is the
+  Booking.com test hotel Channex publishes for staging (`5868189`), never a real hotel, listing
+  or Airbnb account; a channel is activated only on an OTA test environment.
+
+The official documentation pages are pinned in `contracts/reference/channex/docs/` (URL and
+SHA-256 in `sources.json`; refresh or check with `scripts/official_specs.py channex-docs`).
 
 ## Contract references
 

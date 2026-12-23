@@ -4,6 +4,8 @@ Usage::
 
     python scripts/official_specs.py channex --out contracts/reference/channex/openapi
     python scripts/official_specs.py channex --check     # exit 1 when the published spec moved
+    python scripts/official_specs.py channex-docs --out contracts/reference/channex/docs
+    python scripts/official_specs.py channex-docs --check
 
 Channex publishes its API reference on docs.channex.io as GitBook pages; each operation page
 embeds an OpenAPI 3.1 fragment (``Channex.io — Channels``, ``— Properties``, ``— Public API``).
@@ -27,6 +29,17 @@ from pathlib import Path
 CHANNEX_INDEX = "https://docs.channex.io/llms.txt"
 CHANNEX_PAGE = re.compile(
     r"https://docs\.channex\.io/(?:api-v\.1-documentation|channel-api-examples)/[^)\s]+\.md"
+)
+#: Documentation pages pinned as Markdown (STA-54): the whole API v1 reference, the channel
+#: examples and mapping guides for the OTAs Stay.Tips uses, the staging test-account guides and
+#: the app pages for channels, inventory, properties and rooms.
+CHANNEX_DOC_PAGE = re.compile(
+    r"https://docs\.channex\.io/(?:api-v\.1-documentation/[^)\s]+"
+    r"|channel-api-examples/(?:booking\.com|airbnb)"
+    r"|channel-mapping-guides/(?:booking\.com|airbnb|vrbo)"
+    r"|guides/test-accounts?-for-[^)\s]+"
+    r"|application-documentation/(?:channels|inventory|properties-and-groups|rooms)-management)"
+    r"\.md"
 )
 FRAGMENT = re.compile(r"`{3,4}json\n(\{\"openapi\".*?)\n`{3,4}", re.S)
 USER_AGENT = "provider-lab-spec-snapshot/1.0"
@@ -113,9 +126,33 @@ def channex_snapshot() -> tuple[dict[str, str], dict]:
     return files, manifest
 
 
+def channex_docs_snapshot() -> tuple[dict[str, str], dict]:
+    index = fetch(CHANNEX_INDEX)
+    urls = sorted(set(CHANNEX_DOC_PAGE.findall(index)))
+    files = {"llms.txt": index}
+    documents = []
+    for url in urls:
+        name = url.removeprefix("https://docs.channex.io/").replace("/", "__")
+        files[name] = fetch(url)
+    for name in sorted(files):
+        url = CHANNEX_INDEX if name == "llms.txt" else (
+            "https://docs.channex.io/" + name.replace("__", "/"))
+        data = files[name].encode()
+        documents.append({"file": name, "url": url, "sha256": hashlib.sha256(data).hexdigest(),
+                          "bytes": len(data)})
+    manifest = {
+        "provider": "channex",
+        "kind": "official documentation pages (GitBook Markdown export)",
+        "source_index": CHANNEX_INDEX,
+        "retrieved_at": dt.datetime.now(dt.UTC).replace(microsecond=0).isoformat(),
+        "documents": documents,
+    }
+    return files, manifest
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    parser.add_argument("provider", choices=["channex"])
+    parser.add_argument("provider", choices=["channex", "channex-docs"])
     parser.add_argument("--out", type=Path, default=Path("contracts/reference/channex/openapi"))
     parser.add_argument(
         "--check",
@@ -123,7 +160,12 @@ def main() -> int:
         help="compare the published spec with the pinned one instead of writing it",
     )
     args = parser.parse_args()
-    files, manifest = channex_snapshot()
+    if args.provider == "channex-docs":
+        if args.out == Path("contracts/reference/channex/openapi"):
+            args.out = Path("contracts/reference/channex/docs")
+        files, manifest = channex_docs_snapshot()
+    else:
+        files, manifest = channex_snapshot()
     if args.check:
         pinned = json.loads((args.out / "sources.json").read_text())
         pinned_hashes = {d["file"]: d["sha256"] for d in pinned["documents"]}

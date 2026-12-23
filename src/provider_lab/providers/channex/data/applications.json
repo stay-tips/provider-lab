@@ -1,0 +1,84 @@
+{
+ "source": "Channex staging (staging.channex.io/api/v1), read-only GET",
+ "retrieved_at": "2026-12-23T21:14:52+00:00",
+ "task": "STA-54",
+ "data": [
+  {
+   "code": "apaleo",
+   "id": "652396e6-df20-4cae-928f-aac2a35638a9",
+   "description": null,
+   "title": "Apaleo",
+   "is_configurable": true,
+   "price": null,
+   "logo_url": "https://app.channex.io/application_assets/apaleo.png",
+   "representation_settings": null,
+   "vr_price": null
+  },
+  {
+   "code": "booking_crs",
+   "id": "ff989900-41da-4dd7-b40c-e29808eed5c6",
+   "description": null,
+   "title": "Booking CRS",
+   "is_configurable": true,
+   "price": null,
+   "logo_url": null,
+   "representation_settings": null,
+   "vr_price": null
+  },
+  {
+   "code": "channex_messages",
+   "id": "8587fbf6-a6d1-46f8-8c12-074273284917",
+   "description": null,
+   "title": "Channex Messages",
+   "is_configurable": false,
+   "price": null,
+   "logo_url": "https://app.channex.io/application_assets/channex- messages.png",
+   "representation_settings": null,
+   "vr_price": null
+  },
+  {
+   "code": "channex_payments",
+   "id": "0dbb54b2-1321-43dd-9fe9-30d54e19ff33",
+   "description": null,
+   "title": "Channex Payments",
+   "is_configurable": true,
+   "price": null,
+   "logo_url": null,
+   "representation_settings": null,
+   "vr_price": null
+  },
+  {
+   "code": "channex_pci",
+   "id": "895a4e1c-b2ad-413e-855f-a5a6f52c1887",
+   "description": "<p>This app allows you to view credit cards in a booking, you can choose which users can view cards and all views are logged for security purposes.</p>",
+   "title": "Channex PCI",
+   "is_configurable": true,
+   "price": null,
+   "logo_url": "https://app.channex.io/application_assets/channex-pci.png",
+   "representation_settings": null,
+   "vr_price": null
+  },
+  {
+   "code": "mews",
+   "id": "c7f2779b-b9e8-4905-bd9f-be13d02c2665",
+   "description": null,
+   "title": "Mews",
+   "is_configurable": true,
+   "price": null,
+   "logo_url": "https://app.channex.io/application_assets/mews.png",
+   "representation_settings": null,
+   "vr_price": null
+  },
+  {
+   "code": "stripe_tokenization",
+   "id": "2076d29c-1ad4-445b-b35b-4f852f9dff48",
+   "description": null,
+   "title": "Stripe Tokenization",
+   "is_configurable": true,
+   "price": null,
+   "logo_url": null,
+   "representation_settings": null,
+   "vr_price": null
+  }
+ ]
+}

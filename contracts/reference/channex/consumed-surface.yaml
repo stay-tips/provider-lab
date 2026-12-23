@@ -17,15 +17,22 @@ sources:
     - openapi/channex-channels.openapi.json
     - openapi/channex-properties.openapi.json
     - openapi/channex-public-api.openapi.json
-  guides:
-    - https://docs.channex.io/api-v.1-documentation/channel-api.md
-    - https://docs.channex.io/channel-api-examples/booking.com.md
-    - https://docs.channex.io/channel-api-examples/airbnb.md
-    - https://docs.channex.io/api-v.1-documentation/channel-codes.md
+  # Official documentation pages pinned as Markdown on 2026-12-23 (STA-54): the whole API v1
+  # reference, Booking.com/Airbnb channel examples, Booking.com/Airbnb/Vrbo mapping guides and
+  # the staging test-account guides. URL and SHA-256 per page: docs/sources.json.
+  # Refresh or check: python scripts/official_specs.py channex-docs [--check]
+  official_docs: docs/sources.json
+  # Catalogues read from Channex staging (read-only GET, 2026-12-23): property and room
+  # facilities, applications, channel adapters (secrets come masked by Channex as "***").
+  staging_catalogues:
+    - ../../../src/provider_lab/providers/channex/data/facilities.json
+    - ../../../src/provider_lab/providers/channex/data/applications.json
+    - ../../../src/provider_lab/providers/channex/data/channel_adapters.json
 
-# Comparison with Channex staging (STA-51): scripts/verify_live.py --live. Same criteria as
-# Stripe: status code, Lab fields present on staging with the same JSON type, fields the API
-# reads, error codes. Staging returns more attributes than the Lab: those are not simulated.
+# Comparison with Channex staging: scripts/verify_live.py --live. Criteria: status code, Lab
+# fields present on staging with the same JSON type, fields the API reads, deterministic values,
+# error codes and details. Since STA-54 the Lab reproduces the whole resource as staging answers
+# it (every attribute, defaults included), not only the fields the API reads.
 verification:
   script: scripts/verify_live.py
   runs:
@@ -34,99 +41,173 @@ verification:
       environment: "Channex staging (staging.channex.io/api/v1)"
       provider_api_version: "API v1 (Channex publishes no version number)"
       report: "STA-51 document verifica-ambienti-prova"
+    - date: "2026-12-23"
+      run: "20261223214930"
+      environment: "Channex staging (staging.channex.io/api/v1)"
+      provider_api_version: "API v1 (Channex publishes no version number)"
+      report: "STA-54 document verifica-channex-completa"
+      result: "149 steps matched, 0 differences, 9 not verified; 0 PLAB-VERIFY- objects left"
 
 # status:
-#   implemented    the Lab simulates it; shapes not (fully) compared with Channex staging
+#   implemented    the Lab simulates it; not (fully) compared with Channex staging
 #   verified       the Lab's answer matched Channex staging (verified_on: date of the run)
 #   not_simulated  the API calls it but the Lab does not serve it (reason required)
-# lab_only: true   served by the Lab but not called by the API on main (kept for older builds)
+# lab_only: true   served by the Lab but not called by the API on main (9e764799f)
 operations:
-  # Properties, rooms, rate plans
+  # Property: Edit, Content (photos), Settings, deletion
   - { id: create_property, method: POST, path: /properties, status: verified, verified_on: "2026-12-23" }
   - { id: update_property, method: PUT, path: "/properties/{property_id}", status: verified, verified_on: "2026-12-23" }
+  - { id: get_property, method: GET, path: "/properties/{property_id}", status: verified, verified_on: "2026-12-23", lab_only: true }
   - { id: list_properties, method: GET, path: /properties, status: verified, verified_on: "2026-12-23" }
-  - { id: get_property, method: GET, path: "/properties/{property_id}", status: verified, verified_on: "2026-12-23", lab_only: true,
-      note: "Named in STA-12; not called by api main at 158cb40f3" }
+  - { id: delete_property, method: DELETE, path: "/properties/{property_id}", status: verified, verified_on: "2026-12-23", lab_only: true,
+      verification: "2026-12-23: matched; staging removes the property's taxes and tax sets asynchronously (they stayed listed for minutes once); the Lab removes them at once and answers 403 on them, as staging does once removed" }
+  - { id: list_property_options, method: GET, path: /properties/options, status: verified, verified_on: "2026-12-23", lab_only: true }
+  # Groups
+  - { id: create_group, method: POST, path: /groups, status: verified, verified_on: "2026-12-23" }
+  - { id: update_group, method: PUT, path: "/groups/{group_id}", status: verified, verified_on: "2026-12-23" }
+  - { id: get_group, method: GET, path: "/groups/{group_id}", status: verified, verified_on: "2026-12-23", lab_only: true }
+  - { id: list_groups, method: GET, path: /groups, status: verified, verified_on: "2026-12-23", lab_only: true }
+  - { id: delete_group, method: DELETE, path: "/groups/{group_id}", status: verified, verified_on: "2026-12-23", lab_only: true }
+  - { id: add_property_to_group, method: POST, path: "/groups/{group_id}/properties/{property_id}", status: verified, verified_on: "2026-12-23" }
+  - { id: remove_property_from_group, method: DELETE, path: "/groups/{group_id}/properties/{property_id}", status: verified, verified_on: "2026-12-23", lab_only: true,
+      verification: "2026-12-23: matched; a property's last group cannot be removed (400 'Property must have at least one group')" }
+  # Inventory: room types and rate plans
   - { id: create_room_type, method: POST, path: /room_types, status: verified, verified_on: "2026-12-23" }
   - { id: update_room_type, method: PUT, path: "/room_types/{room_type_id}", status: verified, verified_on: "2026-12-23" }
+  - { id: get_room_type, method: GET, path: "/room_types/{room_type_id}", status: verified, verified_on: "2026-12-23", lab_only: true }
+  - { id: list_room_types, method: GET, path: /room_types, status: verified, verified_on: "2026-12-23", lab_only: true }
+  - { id: delete_room_type, method: DELETE, path: "/room_types/{room_type_id}", status: verified, verified_on: "2026-12-23", lab_only: true,
+      verification: "2026-12-23: matched once settled: staging removes the room's rate plans asynchronously (from under 5 s to over 60 s); the Lab removes them at once" }
+  - { id: list_room_type_options, method: GET, path: /room_types/options, status: verified, verified_on: "2026-12-23", lab_only: true }
   - { id: create_rate_plan, method: POST, path: /rate_plans, status: verified, verified_on: "2026-12-23" }
   - { id: update_rate_plan, method: PUT, path: "/rate_plans/{rate_plan_id}", status: verified, verified_on: "2026-12-23" }
   - { id: get_rate_plan, method: GET, path: "/rate_plans/{rate_plan_id}", status: verified, verified_on: "2026-12-23" }
+  - { id: list_rate_plans, method: GET, path: /rate_plans, status: verified, verified_on: "2026-12-23", lab_only: true }
   - { id: delete_rate_plan, method: DELETE, path: "/rate_plans/{rate_plan_id}", status: verified, verified_on: "2026-12-23" }
+  - { id: list_rate_plan_options, method: GET, path: /rate_plans/options, status: verified, verified_on: "2026-12-23", lab_only: true }
+  # Taxes and tax sets
   - { id: create_tax, method: POST, path: /taxes, status: verified, verified_on: "2026-12-23" }
+  - { id: update_tax, method: PUT, path: "/taxes/{tax_id}", status: verified, verified_on: "2026-12-23", lab_only: true }
+  - { id: get_tax, method: GET, path: "/taxes/{tax_id}", status: verified, verified_on: "2026-12-23", lab_only: true }
+  - { id: list_taxes, method: GET, path: /taxes, status: verified, verified_on: "2026-12-23", lab_only: true }
+  - { id: delete_tax, method: DELETE, path: "/taxes/{tax_id}", status: verified, verified_on: "2026-12-23", lab_only: true }
   - { id: create_tax_set, method: POST, path: /tax_sets, status: verified, verified_on: "2026-12-23" }
-  - { id: list_tax_sets, method: GET, path: /tax_sets, query: ["filter[property_id]"], status: verified, verified_on: "2026-12-23", lab_only: true }
-  # ARI
-  - { id: push_restrictions, method: POST, path: /restrictions, status: verified, verified_on: "2026-12-23" }
-  - { id: push_availability, method: POST, path: /availability, status: verified, verified_on: "2026-12-23" }
-  - { id: get_availability, method: GET, path: /availability, status: verified, verified_on: "2026-12-23", lab_only: true }
-  # Policies, facilities, groups
+  - { id: update_tax_set, method: PUT, path: "/tax_sets/{tax_set_id}", status: verified, verified_on: "2026-12-23", lab_only: true }
+  - { id: get_tax_set, method: GET, path: "/tax_sets/{tax_set_id}", status: verified, verified_on: "2026-12-23", lab_only: true }
+  - { id: list_tax_sets, method: GET, path: /tax_sets, status: verified, verified_on: "2026-12-23", lab_only: true }
+  - { id: delete_tax_set, method: DELETE, path: "/tax_sets/{tax_set_id}", status: verified, verified_on: "2026-12-23", lab_only: true }
+  # Policies
   - { id: create_hotel_policy, method: POST, path: /hotel_policies, status: verified, verified_on: "2026-12-23" }
   - { id: update_hotel_policy, method: PUT, path: "/hotel_policies/{policy_id}", status: verified, verified_on: "2026-12-23" }
+  - { id: get_hotel_policy, method: GET, path: "/hotel_policies/{policy_id}", status: verified, verified_on: "2026-12-23", lab_only: true }
+  - { id: list_hotel_policies, method: GET, path: /hotel_policies, status: verified, verified_on: "2026-12-23", lab_only: true }
+  - { id: delete_hotel_policy, method: DELETE, path: "/hotel_policies/{policy_id}", status: verified, verified_on: "2026-12-23", lab_only: true }
   - { id: create_cancellation_policy, method: POST, path: /cancellation_policies, status: verified, verified_on: "2026-12-23" }
   - { id: update_cancellation_policy, method: PUT, path: "/cancellation_policies/{policy_id}", status: verified, verified_on: "2026-12-23" }
+  - { id: get_cancellation_policy, method: GET, path: "/cancellation_policies/{policy_id}", status: verified, verified_on: "2026-12-23", lab_only: true }
+  - { id: list_cancellation_policies, method: GET, path: /cancellation_policies, status: verified, verified_on: "2026-12-23", lab_only: true }
+  - { id: delete_cancellation_policy, method: DELETE, path: "/cancellation_policies/{policy_id}", status: verified, verified_on: "2026-12-23", lab_only: true }
+  # Photos (Content)
+  - { id: create_photo, method: POST, path: /photos, status: verified, verified_on: "2026-12-23", lab_only: true }
+  - { id: update_photo, method: PUT, path: "/photos/{photo_id}", status: verified, verified_on: "2026-12-23", lab_only: true }
+  - { id: get_photo, method: GET, path: "/photos/{photo_id}", status: verified, verified_on: "2026-12-23", lab_only: true }
+  - { id: list_photos, method: GET, path: /photos, status: verified, verified_on: "2026-12-23", lab_only: true }
+  - { id: delete_photo, method: DELETE, path: "/photos/{photo_id}", status: verified, verified_on: "2026-12-23", lab_only: true }
+  # Webhooks
+  - { id: create_webhook, method: POST, path: /webhooks, status: verified, verified_on: "2026-12-23", lab_only: true,
+      verification: "2026-12-23: matched with the reserved destination https://example.com/plab-verify, inactive" }
+  - { id: update_webhook, method: PUT, path: "/webhooks/{webhook_id}", status: verified, verified_on: "2026-12-23", lab_only: true }
+  - { id: get_webhook, method: GET, path: "/webhooks/{webhook_id}", status: verified, verified_on: "2026-12-23", lab_only: true }
+  - { id: list_webhooks, method: GET, path: /webhooks, status: verified, verified_on: "2026-12-23", lab_only: true }
+  - { id: delete_webhook, method: DELETE, path: "/webhooks/{webhook_id}", status: verified, verified_on: "2026-12-23", lab_only: true }
+  # Facilities (staging catalogue in src/provider_lab/providers/channex/data/facilities.json)
   - { id: list_property_facilities, method: GET, path: /property_facilities, status: verified, verified_on: "2026-12-23" }
-  - { id: create_group, method: POST, path: /groups, status: verified, verified_on: "2026-12-23" }
-  - { id: update_group, method: PUT, path: "/groups/{group_id}", status: verified, verified_on: "2026-12-23" }
-  - { id: add_property_to_group, method: POST, path: "/groups/{group_id}/properties/{property_id}", status: verified, verified_on: "2026-12-23" }
-  - { id: create_one_time_token, method: POST, path: /auth/one_time_token, status: verified, verified_on: "2026-12-23", lab_only: true }
-  # Messages
+  - { id: list_property_facilities_options, method: GET, path: /property_facilities/options, status: verified, verified_on: "2026-12-23", lab_only: true }
+  - { id: list_room_facilities, method: GET, path: /room_facilities, status: verified, verified_on: "2026-12-23", lab_only: true }
+  - { id: list_room_facilities_options, method: GET, path: /room_facilities/options, status: verified, verified_on: "2026-12-23", lab_only: true }
+  # ARI: availability, restrictions and prices
+  - { id: push_availability, method: POST, path: /availability, status: verified, verified_on: "2026-12-23" }
+  - { id: push_restrictions, method: POST, path: /restrictions, status: verified, verified_on: "2026-12-23" }
+  - { id: get_availability, method: GET, path: /availability, status: verified, verified_on: "2026-12-23", lab_only: true }
+  - { id: get_restrictions, method: GET, path: /restrictions, status: verified, verified_on: "2026-12-23", lab_only: true }
+  # Applications (Messages app)
+  - { id: list_applications, method: GET, path: /applications, status: verified, verified_on: "2026-12-23", lab_only: true }
+  - { id: list_installed_applications, method: GET, path: /applications/installed, status: verified, verified_on: "2026-12-23", lab_only: true }
+  - { id: install_application, method: POST, path: /applications/install, status: verified, verified_on: "2026-12-23", lab_only: true,
+      verification: "2026-12-23: matched with channex_messages on the run's own property only" }
+  - { id: uninstall_application, method: DELETE, path: "/applications/{installation_id}/uninstall", status: verified, verified_on: "2026-12-23", lab_only: true }
+  # Messages (403 forbidden while no property of the account has the Messages app)
   - { id: list_message_threads, method: GET, path: /message_threads, status: implemented,
-      verification: "2026-12-23: not verified, staging answers 403 forbidden to the API key (messaging not enabled)" }
+      verification: "2026-12-23: empty list of the own property with Messages installed matched; before installation staging answered 200 because another property of the account has the app (the Lab answers 403 with no installation, as staging did in STA-51)" }
   - { id: get_message_thread, method: GET, path: "/message_threads/{thread_id}", status: implemented, lab_only: true,
-      verification: "2026-12-23: partial, only the 404 error shape matched (no thread owned by the verification)" }
+      verification: "2026-12-23: only the 404 on an unknown thread: threads come only from OTA bookings or inquiries" }
   - { id: list_thread_messages, method: GET, path: "/message_threads/{thread_id}/messages", status: implemented,
-      verification: "2026-12-23: partial, only the 404 for an unknown thread matched" }
+      verification: "2026-12-23: only the 404 on an unknown thread" }
   - { id: send_message, method: POST, path: "/message_threads/{thread_id}/messages", status: implemented,
-      verification: "2026-12-23: not verified, writing to existing threads is not allowed" }
+      verification: "2026-12-23: only the 404 on an unknown thread; sending into a real thread needs a booking from an OTA test channel" }
   - { id: close_thread, method: POST, path: "/message_threads/{thread_id}/close", status: implemented,
-      verification: "2026-12-23: not verified, no thread owned by the verification" }
+      verification: "2026-12-23: only the 404 on an unknown thread" }
   - { id: mark_no_reply, method: POST, path: "/message_threads/{thread_id}/no_reply_needed", status: implemented,
-      verification: "2026-12-23: not verified, no thread owned by the verification" }
-  # Booking revisions
+      verification: "2026-12-23: only the 404 on an unknown thread" }
+  # One-time token, booking revisions
+  - { id: create_one_time_token, method: POST, path: /auth/one_time_token, status: verified, verified_on: "2026-12-23", lab_only: true }
   - { id: booking_revision_feed, method: GET, path: /booking_revisions/feed, status: implemented,
-      verification: "2026-12-23: partial, empty feed of the verification property matched; revision items not compared" }
+      verification: "2026-12-23: empty feed of the verification property matched; revision items not compared" }
   - { id: get_booking_revision, method: GET, path: "/booking_revisions/{revision_id}", status: implemented,
-      verification: "2026-12-23: partial, only the 404 error shape matched" }
+      verification: "2026-12-23: only the 404 error shape matched" }
   - { id: ack_booking_revision, method: POST, path: "/booking_revisions/{revision_id}/ack", status: implemented,
-      verification: "2026-12-23: not verified, acking existing revisions would change staging" }
-  # Channel connections (validated against the official spec by tests/test_channex_official_schema.py)
-  - { id: test_channel_connection, method: POST, path: /channels/test_connection, status: implemented,
-      verification: "2026-12-23: not verified, probes a real OTA hotel id" }
-  - { id: channel_mapping_details, method: POST, path: /channels/mapping_details, status: implemented,
-      verification: "2026-12-23: not verified, probes a real OTA hotel id" }
-  - { id: channel_connection_details, method: POST, path: /channels/connection_details, status: implemented,
-      verification: "2026-12-23: not verified, probes a real OTA hotel id" }
+      verification: "2026-12-23: not verified: no booking revision owned by the verification" }
+  # Channels and their configuration (validated against the official spec by tests/test_channex_official_schema.py)
+  - { id: list_channel_adapters, method: GET, path: /channels/list, status: verified, verified_on: "2026-12-23", lab_only: true }
+  - { id: get_channel_adapter, method: GET, path: /channels/adapter, status: verified, verified_on: "2026-12-23", lab_only: true }
+  - { id: test_channel_connection, method: POST, path: /channels/test_connection, status: verified, verified_on: "2026-12-23",
+      verification: "2026-12-23: matched on the Channex Booking.com test hotel 5868189, without hotel_id and with an unknown adapter" }
+  - { id: channel_mapping_details, method: POST, path: /channels/mapping_details, status: verified, verified_on: "2026-12-23",
+      verification: "2026-12-23: matched on the Channex Booking.com test hotel 5868189 (replica in scenarios.py)" }
+  - { id: channel_connection_details, method: POST, path: /channels/connection_details, status: verified, verified_on: "2026-12-23",
+      verification: "2026-12-23: matched on the Channex Booking.com test hotel 5868189" }
   - { id: create_channel, method: POST, path: /channels, status: implemented,
-      verification: "2026-12-23: not verified, creating OTA connections is not allowed" }
-  - { id: list_channels, method: GET, path: /channels, status: implemented, lab_only: true,
-      verification: "2026-12-23: not verified, existing channels are not synthetic data",
-      note: "Named in STA-12 (needed by STA-15 T3.4); not called by api main at 158cb40f3" }
-  - { id: get_channel, method: GET, path: "/channels/{channel_id}", status: implemented,
-      verification: "2026-12-23: partial, only the 404 error shape matched" }
+      verification: "2026-12-23: Open Channel (reserved endpoint) and Airbnb without authorization created and deleted; Booking.com test hotel answered the duplicate error (taken by other users); Vrbo refused through the API as in the Lab" }
+  - { id: list_channels, method: GET, path: /channels, status: verified, verified_on: "2026-12-23", lab_only: true,
+      verification: "2026-12-23: matched on the run's own property (Open Channel)" }
+  - { id: get_channel, method: GET, path: "/channels/{channel_id}", status: verified, verified_on: "2026-12-23" }
+  - { id: update_channel, method: PUT, path: "/channels/{channel_id}", status: verified, verified_on: "2026-12-23", lab_only: true }
+  - { id: delete_channel, method: DELETE, path: "/channels/{channel_id}", status: verified, verified_on: "2026-12-23", lab_only: true }
+  - { id: check_channel_readiness, method: POST, path: "/channels/{channel_id}/check_readiness", status: verified, verified_on: "2026-12-23", lab_only: true }
   - { id: activate_channel, method: POST, path: "/channels/{channel_id}/activate", status: implemented,
-      verification: "2026-12-23: not verified, activating OTA channels is not allowed" }
+      verification: "2026-12-23: refusals matched (not ready without mapping, invalid_credentials for Open Channel, 404); a successful activation needs an OTA test account: every Booking.com test hotel Channex publishes was already connected by other staging users" }
+  - { id: deactivate_channel, method: POST, path: "/channels/{channel_id}/deactivate", status: verified, verified_on: "2026-12-23", lab_only: true }
   - { id: airbnb_listings, method: GET, path: "/channels/{channel_id}/action/listings", status: implemented,
-      verification: "2026-12-23: not verified, needs an authorised Airbnb account" }
+      verification: "2026-12-23: not verified: needs an authorised Airbnb account (Channex has no Airbnb test account)" }
   - { id: map_airbnb_listing, method: POST, path: "/channels/{channel_id}/mappings", status: implemented,
-      verification: "2026-12-23: not verified, needs an authorised Airbnb account" }
+      verification: "2026-12-23: not verified: needs an authorised Airbnb account" }
   - { id: airbnb_connection_link, method: POST, path: /meta/airbnb/connection_link, status: verified, verified_on: "2026-12-23" }
+
 
 channel_scenarios:
   # Synthetic hotels: src/provider_lab/providers/channex/scenarios.py (dataset "ota_hotels").
   hotel_id:
     adapters: [BookingCom, Expedia, Agoda]
-    ready_hotels: ["BookingCom:1000001 (Standard)", "BookingCom:1000002 (OBP)", "Expedia:2000001", "Agoda:3000001"]
+    ready_hotels: ["BookingCom:1000001 (Standard)", "BookingCom:1000002 (OBP)", "Expedia:2000001", "Agoda:3000001",
+                   "BookingCom:5868189 (replica of the Channex staging test hotel, GBP)"]
     not_ready_hotels: ["BookingCom:1000009", "any unknown hotel_id"]
-    rules: "one connection per hotel_id; read-only OTA rates refused in a mapping; activation needs a mapping"
+    rules: "one connection per hotel_id (422 settings: channel with the same settings already exists); read-only OTA rates refused in a mapping; activation needs a mapping (422 channel: is not ready)"
   airbnb_authorization_link:
-    adapter: AirBNB   # code ABB; adapter string not verified (no authorised Airbnb account)
+    adapter: AirBNB   # code ABB; adapter string confirmed on staging (GET /channels/adapter)
     consent_page: "GET /channex/lab/airbnb/authorize/{link_id}?decision=allow|deny"
     redirects: "redirect_uri?success=true&channel_id=..&token=.. | failure_redirect_uri?success=false"
     link_validity: "2 hours of Lab clock time, single use"
+    api_creation: "POST /channels with AirBNB and no authorization creates an empty inactive channel (staging)"
   vrbo:
-    adapter: VRBO     # code VRB; adapter string undocumented, not yet verified on staging
-    rules: "no Hotel ID probe (422) and no listings action (400); a connection exists only once created"
+    adapter: VRBO     # code VRB; adapter string confirmed on staging (GET /channels/adapter?code=VRBO)
+    rules: "POST /channels refuses it (422 channel: is invalid), as staging: Channex creates it in its iframe with the owner's Vrbo login. In the Lab import it through the Control API dataset 'channels'."
+  open_channel:
+    adapter: OpenChannel
+    rules: "created, mapped, updated and deleted like any channel; activation answers 422 invalid_credentials (no Open Channel server behind a synthetic endpoint), as staging"
+
+messages:
+  gate: "403 forbidden on every /message_threads route while no property of the account has the channex_messages application installed"
+  guest_messages: "POST /channex/lab/guest_messages {property_id, message, title?, provider?, booking_id?, channel_id?, thread_id?} plays the guest writing through an OTA"
 
 webhooks:
   authentication: "X-Webhook-Secret shared secret with rotation support"

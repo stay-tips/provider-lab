@@ -27,7 +27,7 @@ def test_known_calls_match_and_unknown_ones_are_errors(tmp_path):
             "    def a(self, cid):\n"
             "        self._request('POST', f'/channels/{cid}/activate')\n"
             "        self._request('GET', '/channels/{}/not_in_lab'.format(cid))\n"
-            "        self._request('POST', f'/channels/{cid}/deactivate')\n"
+            "        self._request('POST', f'/channels/{cid}/execute/plab_unknown')\n"
         ),
         payments=(
             "import stripe as s\n"
@@ -38,7 +38,7 @@ def test_known_calls_match_and_unknown_ones_are_errors(tmp_path):
     )
     channex, stripe = check.run(api)
     assert any("activate_channel" in item for item in channex.matched)
-    assert any("/channels/{}/deactivate" in item for item in channex.errors)
+    assert any("/channels/{}/execute/plab_unknown" in item for item in channex.errors)
     assert any("create_refund" in item for item in stripe.matched)
     assert any("Dispute.close" in item for item in stripe.errors)
 

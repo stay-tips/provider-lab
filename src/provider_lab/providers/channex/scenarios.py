@@ -10,20 +10,41 @@ Scenarios (see ``contracts/reference/channex/consumed-surface.yaml``):
   (``test_connection`` -> ``mapping_details`` -> ``POST /channels`` -> ``activate``).
 - Airbnb is connected through the owner's authorization link
   (``/meta/airbnb/connection_link``); the Lab page at the returned URL plays the owner.
-- Vrbo has no Hotel ID check and no listing action: its channel exists only once created
-  with ``POST /channels`` (in production it is made in the Channex iframe).
+- Vrbo has no Hotel ID check and no listing action, and ``POST /channels`` refuses it as on
+  staging: its channel is made in the Channex iframe, so the Lab only holds one imported
+  through the Control API dataset ``channels``.
 """
 
 from typing import Any
 
 #: Channex adapter names connected with the OTA Hotel ID (as sent by the API's channel catalogue).
 HOTEL_ID_ADAPTERS = ("BookingCom", "Expedia", "Agoda")
-#: Adapter of the channel created by the Airbnb authorization link (Channex code ABB; the
-#: adapter string is the one Channex shows in OTA fields, not yet verified on staging).
+#: Adapter of the channel created by the Airbnb authorization link (Channex code ABB; adapter
+#: string confirmed by ``GET /channels/adapter`` on staging, STA-54).
 AIRBNB_ADAPTER = "AirBNB"
-#: Channex code VRB; the adapter string is not documented and not yet verified on staging.
+#: Channex code VRB; adapter string confirmed by ``GET /channels/adapter`` on staging (STA-54).
+#: ``POST /channels`` refuses it (``channel: is invalid``): Channex creates it in its iframe,
+#: so in the Lab a Vrbo channel exists only once imported through the Control API dataset.
 VRBO_ADAPTER = "VRBO"
-KNOWN_ADAPTERS = (*HOTEL_ID_ADAPTERS, AIRBNB_ADAPTER, VRBO_ADAPTER)
+#: Channex's generic Open Channel adapter (used by the verification with a reserved endpoint).
+OPEN_CHANNEL_ADAPTER = "OpenChannel"
+#: Adapters ``POST /channels`` accepts in the Lab.
+API_ADAPTERS = (*HOTEL_ID_ADAPTERS, AIRBNB_ADAPTER, OPEN_CHANNEL_ADAPTER)
+KNOWN_ADAPTERS = (*API_ADAPTERS, VRBO_ADAPTER)
+#: ``actions`` of a new channel per adapter (staging, 2026-12-23).
+ADAPTER_ACTIONS = {
+    "BookingCom": ["load_future_reservations"],
+    AIRBNB_ADAPTER: ["enable_los_mode", "load_future_reservations"],
+}
+
+
+def adapter_actions(adapter: str) -> list[str]:
+    return list(ADAPTER_ACTIONS.get(adapter, []))
+
+
+#: Booking.com test hotel published by Channex for staging (GBP). On staging it is usually
+#: already connected by another Channex user, so creating a channel on it answers 422.
+STAGING_TEST_HOTEL = "5868189"
 
 #: Validity of an Airbnb authorization link, as documented by Channex (two hours).
 AIRBNB_LINK_VALIDITY_SECONDS = 2 * 60 * 60
@@ -57,12 +78,13 @@ def _rate(
     pricing: str,
     occupancies: list[int] | None = None,
     readonly: bool = False,
+    max_persons: int | None = None,
 ) -> dict[str, Any]:
     """A rate with the fields of the official Booking.com mapping details."""
     return {
         "id": rate_id,
         "title": title,
-        "max_persons": max(occupancies) if occupancies else 2,
+        "max_persons": max_persons or (max(occupancies) if occupancies else 2),
         "occupancies": occupancies or [],
         "price_1": None if pricing == "OBP" else False,
         "pricing": pricing,
@@ -110,6 +132,34 @@ def default_ota_hotels() -> dict[str, dict[str, Any]]:
                         _rate(500202, "Standard Rate", pricing="OBP", occupancies=[1, 2, 3, 4])
                     ],
                 },
+            ],
+        ),
+        # Replica of the Booking.com test hotel Channex publishes for staging
+        # (docs guides/test-account-for-booking.com; mapping details measured on 2026-12-23).
+        # It leads to no real listing; the verification only probes it.
+        _hotel(
+            "BookingCom",
+            STAGING_TEST_HOTEL,
+            currency="GBP",
+            rooms=[
+                {
+                    "id": room_id,
+                    "title": title,
+                    "max_children": None,
+                    "rates": [
+                        _rate(rate_id, rate_title, pricing="Standard", max_persons=persons)
+                        for rate_id, rate_title in (
+                            (16385046, "standard rate"),
+                            (16385047, "special rate"),
+                            (16385048, "non-refundable rate"),
+                        )
+                    ],
+                }
+                for room_id, title, persons in (
+                    (586818902, "Single Room", 1),
+                    (586818903, "Double Room", 2),
+                    (586818904, "Suite", 3),
+                )
             ],
         ),
         # Known to the OTA but not open to a channel manager: test_connection says no.

@@ -18,6 +18,7 @@ provider-lab = "provider_lab.server:main"
 [project.optional-dependencies]
 dev = [
     "hypothesis>=6.130,<7",
+    "jsonschema>=4.23,<5",
     "pytest>=8.4,<10",
     "pytest-asyncio>=1,<2",
     "pyyaml>=6,<7",

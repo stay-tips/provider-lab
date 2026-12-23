@@ -61,10 +61,31 @@ def assert_conforms(spec: str, method: str, path: str, response) -> None:
 def _setup(provider):
     group = provider.post(f"{PREFIX}/groups", headers=HEADERS, json={"group": {"title": "T"}})
     prop = provider.post(f"{PREFIX}/properties", headers=HEADERS, json={"property": {"title": "H"}})
+    room = provider.post(
+        f"{PREFIX}/room_types",
+        headers=HEADERS,
+        json={
+            "room_type": {
+                "title": "R",
+                "property_id": prop.json()["data"]["id"],
+                "count_of_rooms": 1,
+                "occ_adults": 2,
+                "occ_children": 0,
+                "occ_infants": 0,
+            }
+        },
+    )
     plan = provider.post(
         f"{PREFIX}/rate_plans",
         headers=HEADERS,
-        json={"rate_plan": {"title": "Base", "property_id": prop.json()["data"]["id"]}},
+        json={
+            "rate_plan": {
+                "title": "Base",
+                "currency": "EUR",
+                "property_id": prop.json()["data"]["id"],
+                "room_type_id": room.json()["data"]["id"],
+            }
+        },
     )
     return group.json()["data"]["id"], prop.json()["data"]["id"], plan.json()["data"]["id"]
 
@@ -115,10 +136,19 @@ def test_hotel_id_channel_operations_conform(clients):
             }
         ],
     }
+    unknown_plan = [{**channel["rate_plans"][0], "rate_plan_id": "x"}]
     refused = provider.post(
-        f"{PREFIX}/channels", headers=HEADERS, json={"channel": {**channel, "group_id": "x"}}
+        f"{PREFIX}/channels",
+        headers=HEADERS,
+        json={"channel": {**channel, "rate_plans": unknown_plan}},
     )
     assert_conforms("channels", "post", "/channels", refused)
+    # An unusable group gets a body the official spec does not declare; the Lab answers what
+    # staging answered on 2026-12-23 (STA-54), which wins over the spec.
+    no_group = provider.post(
+        f"{PREFIX}/channels", headers=HEADERS, json={"channel": {**channel, "group_id": "x"}}
+    )
+    assert no_group.json()["errors"]["code"] == "unprocessable_entity"
     created = provider.post(f"{PREFIX}/channels", headers=HEADERS, json={"channel": channel})
     assert_conforms("channels", "post", "/channels", created)
     channel_id = created.json()["data"]["id"]
@@ -203,3 +233,60 @@ def test_rate_plan_delete_conforms(clients):
             "/rate_plans/{id}",
             provider.delete(f"{PREFIX}/rate_plans/{plan_id}", headers=HEADERS),
         )
+
+
+def test_public_api_resources_conform(clients):
+    """Room types, rate plans, photos, webhooks and groups against ``Channex.io — Public API``."""
+    provider, _ = clients
+    group_id, property_id, plan_id = _setup(provider)
+    room_id = provider.get(f"{PREFIX}/rate_plans/{plan_id}", headers=HEADERS).json()["data"][
+        "relationships"
+    ]["room_type"]["data"]["id"]
+    checks = [
+        (
+            "get",
+            "/room_types/{id}",
+            provider.get(f"{PREFIX}/room_types/{room_id}", headers=HEADERS),
+        ),
+        ("get", "/room_types", provider.get(f"{PREFIX}/room_types", headers=HEADERS)),
+        (
+            "get",
+            "/rate_plans/{id}",
+            provider.get(f"{PREFIX}/rate_plans/{plan_id}", headers=HEADERS),
+        ),
+        ("get", "/rate_plans", provider.get(f"{PREFIX}/rate_plans", headers=HEADERS)),
+        ("get", "/groups/{id}", provider.get(f"{PREFIX}/groups/{group_id}", headers=HEADERS)),
+        (
+            "post",
+            "/photos",
+            provider.post(
+                f"{PREFIX}/photos",
+                headers=HEADERS,
+                json={"photo": {"property_id": property_id, "url": "https://x.invalid/p.jpg"}},
+            ),
+        ),
+        ("get", "/photos", provider.get(f"{PREFIX}/photos", headers=HEADERS)),
+        (
+            "post",
+            "/webhooks",
+            provider.post(
+                f"{PREFIX}/webhooks",
+                headers=HEADERS,
+                json={
+                    "webhook": {
+                        "property_id": property_id,
+                        "callback_url": "https://example.com/plab-verify",
+                        "event_mask": "*",
+                    }
+                },
+            ),
+        ),
+        ("get", "/webhooks", provider.get(f"{PREFIX}/webhooks", headers=HEADERS)),
+    ]
+    failures = []
+    for method, path, response in checks:
+        try:
+            assert_conforms("public", method, path, response)
+        except AssertionError as error:
+            failures.append(str(error)[:300])
+    assert not failures, failures

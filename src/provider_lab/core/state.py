@@ -144,26 +144,15 @@ class InMemoryStateStore:
                 "availability": [],
                 "hotel_policies": {},
                 "cancellation_policies": {},
-                "property_facilities": {
-                    "facility-wifi": {
-                        "id": "facility-wifi",
-                        "type": "facility",
-                        "attributes": {
-                            "id": "facility-wifi",
-                            "title": "Wi-Fi",
-                            "category": "general",
-                        },
-                    },
-                    "facility-parking": {
-                        "id": "facility-parking",
-                        "type": "facility",
-                        "attributes": {
-                            "id": "facility-parking",
-                            "title": "Parking",
-                            "category": "parking",
-                        },
-                    },
-                },
+                # Extra facilities next to the staging catalogue (data/facilities.json).
+                "property_facilities": {},
+                "room_facilities": {},
+                "photos": {},
+                "webhooks": {},
+                "app_installations": {},
+                "availability_grid": {},
+                "restrictions_grid": {},
+                "removed_with_property": {},
                 "groups": {},
                 "group_properties": {},
                 "message_threads": {},

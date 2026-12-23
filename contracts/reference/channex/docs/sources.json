@@ -1,0 +1,617 @@
+{
+ "provider": "channex",
+ "kind": "official documentation pages (GitBook Markdown export)",
+ "source_index": "https://docs.channex.io/llms.txt",
+ "retrieved_at": "2026-12-23T21:06:00+00:00",
+ "task": "STA-54",
+ "scope": "every api-v.1-documentation page, plus the Booking.com/Airbnb channel examples, the Booking.com/Airbnb/Vrbo mapping guides, the staging test-account guides and the app pages for channels, inventory, properties and rooms",
+ "refresh": "python scripts/official_specs.py channex-docs --out contracts/reference/channex/docs",
+ "documents": [
+  {
+   "file": "api-v.1-documentation__airbnb-api.md",
+   "url": "https://docs.channex.io/api-v.1-documentation/airbnb-api.md",
+   "sha256": "b2c435ea532b6eab7aa609718ce33bfb03ad37edf0fdcc96a360e20a8a34337b",
+   "bytes": 191931
+  },
+  {
+   "file": "api-v.1-documentation__airbnb-api__manage-a-booking-requests.md",
+   "url": "https://docs.channex.io/api-v.1-documentation/airbnb-api/manage-a-booking-requests.md",
+   "sha256": "709cb7a55b3b1d4ad6f1ff54503bb419b61832de8eb4f389e4cc1a1d6a71e237",
+   "bytes": 17911
+  },
+  {
+   "file": "api-v.1-documentation__airbnb-api__promotions-api.md",
+   "url": "https://docs.channex.io/api-v.1-documentation/airbnb-api/promotions-api.md",
+   "sha256": "282160716e243dd62c42108794cfcd4ff7fd1ae4cf01693590e591dbc156c2a3",
+   "bytes": 40750
+  },
+  {
+   "file": "api-v.1-documentation__api-reference.md",
+   "url": "https://docs.channex.io/api-v.1-documentation/api-reference.md",
+   "sha256": "e2311ea0467bdbec0b370016a2d47fe7a23dd7b3f855183a087489353e12e0b6",
+   "bytes": 6719
+  },
+  {
+   "file": "api-v.1-documentation__applications-api.md",
+   "url": "https://docs.channex.io/api-v.1-documentation/applications-api.md",
+   "sha256": "8c23cb814011dc902eecdafa81a993285e7fb9673e66f78632eb43f7dbbdfd1a",
+   "bytes": 5856
+  },
+  {
+   "file": "api-v.1-documentation__ari.md",
+   "url": "https://docs.channex.io/api-v.1-documentation/ari.md",
+   "sha256": "9ec68bcddb32dda882a582e23b599c93ce0168b5838bcca0d3c6aebeae9438d2",
+   "bytes": 19510
+  },
+  {
+   "file": "api-v.1-documentation__ari__read-availability-api.md",
+   "url": "https://docs.channex.io/api-v.1-documentation/ari/read-availability-api.md",
+   "sha256": "5b70dc3984a0ff920b539134d1344a76cf18fb6bc7d66219c11b9603bc66b1b4",
+   "bytes": 7370
+  },
+  {
+   "file": "api-v.1-documentation__ari__read-restrictions-api.md",
+   "url": "https://docs.channex.io/api-v.1-documentation/ari/read-restrictions-api.md",
+   "sha256": "787a02d2d19086268a49bdc0365dac750b5d214988c4092f190af8b5872e7eb3",
+   "bytes": 12043
+  },
+  {
+   "file": "api-v.1-documentation__ari__update-availability-api.md",
+   "url": "https://docs.channex.io/api-v.1-documentation/ari/update-availability-api.md",
+   "sha256": "5086822fd5332fb85dbeea233f9a848d37a4d5017bc4663ce38e2fbf10027446",
+   "bytes": 11707
+  },
+  {
+   "file": "api-v.1-documentation__ari__update-restrictions-api.md",
+   "url": "https://docs.channex.io/api-v.1-documentation/ari/update-restrictions-api.md",
+   "sha256": "feb55c30fc4eb12a4adf90526ac3ef55dcf0003ad6762bfe3c287e0521b651b2",
+   "bytes": 15039
+  },
+  {
+   "file": "api-v.1-documentation__availability-rules-collection.md",
+   "url": "https://docs.channex.io/api-v.1-documentation/availability-rules-collection.md",
+   "sha256": "465ab588b4b3c7d0d64244c2e1c81f1d0673cfe92ee72770d2a7be4bfcbbcc4f",
+   "bytes": 13225
+  },
+  {
+   "file": "api-v.1-documentation__booking-crs-api.md",
+   "url": "https://docs.channex.io/api-v.1-documentation/booking-crs-api.md",
+   "sha256": "c9b1b95ad0b1772fdf4524abfa2d36a35f1a7efc2cfa205be871754b105936a3",
+   "bytes": 11250
+  },
+  {
+   "file": "api-v.1-documentation__bookings-collection.md",
+   "url": "https://docs.channex.io/api-v.1-documentation/bookings-collection.md",
+   "sha256": "67a8aa948208d14d1b87de6f3a42cbc61b47d6f2faf4d1446f4e0c505b301362",
+   "bytes": 74169
+  },
+  {
+   "file": "api-v.1-documentation__channel-api.md",
+   "url": "https://docs.channex.io/api-v.1-documentation/channel-api.md",
+   "sha256": "0ab1ecdfaa88624a2b773df584823839f4d715f4427bc9b31a3fa1c064e3b8ef",
+   "bytes": 174675
+  },
+  {
+   "file": "api-v.1-documentation__channel-codes.md",
+   "url": "https://docs.channex.io/api-v.1-documentation/channel-codes.md",
+   "sha256": "51d9013e58c13adcbb11b605e89ae772f63e653fb26dc26d6b6bd44c201ecf81",
+   "bytes": 15420
+  },
+  {
+   "file": "api-v.1-documentation__channel-iframe.md",
+   "url": "https://docs.channex.io/api-v.1-documentation/channel-iframe.md",
+   "sha256": "f92b3f730a2ab2fef7c96f7211c4d0f4b712483181cba65033566526518e2309",
+   "bytes": 7107
+  },
+  {
+   "file": "api-v.1-documentation__entity-limits.md",
+   "url": "https://docs.channex.io/api-v.1-documentation/entity-limits.md",
+   "sha256": "79696f1cce080a12599dbf63ff955b75ae042e28042ba51458efa4d6e40f89d0",
+   "bytes": 7157
+  },
+  {
+   "file": "api-v.1-documentation__facilities-collection.md",
+   "url": "https://docs.channex.io/api-v.1-documentation/facilities-collection.md",
+   "sha256": "38d144182a016a29735c8b9fe21432523afe5660eaeadf7eab44b7148e9773e1",
+   "bytes": 5405
+  },
+  {
+   "file": "api-v.1-documentation__group-users-collection.md",
+   "url": "https://docs.channex.io/api-v.1-documentation/group-users-collection.md",
+   "sha256": "e3863e06d81fde1596ca483f48f39b8775d2180d31f1440f6113e9ba45042819",
+   "bytes": 12205
+  },
+  {
+   "file": "api-v.1-documentation__group-users-collection__get-group-user-api.md",
+   "url": "https://docs.channex.io/api-v.1-documentation/group-users-collection/get-group-user-api.md",
+   "sha256": "26db1f898e728d8883e7ffb9f4318d4957fff60b2e1ad45b4f52a363fd486a24",
+   "bytes": 8032
+  },
+  {
+   "file": "api-v.1-documentation__group-users-collection__get-list-of-group-users-api.md",
+   "url": "https://docs.channex.io/api-v.1-documentation/group-users-collection/get-list-of-group-users-api.md",
+   "sha256": "020b2b280945da84197421c2c270cb02651c5088d6396a1202cb5a521da6061e",
+   "bytes": 7189
+  },
+  {
+   "file": "api-v.1-documentation__group-users-collection__invite-user-into-a-group-api.md",
+   "url": "https://docs.channex.io/api-v.1-documentation/group-users-collection/invite-user-into-a-group-api.md",
+   "sha256": "7b975e5db5539d2259247d3ea081180cf11300cc94b68fb4313c21909feb9b6a",
+   "bytes": 10618
+  },
+  {
+   "file": "api-v.1-documentation__group-users-collection__update-group-user-api.md",
+   "url": "https://docs.channex.io/api-v.1-documentation/group-users-collection/update-group-user-api.md",
+   "sha256": "7f409a5de2e9efd4b735c14cbd61c1734db8fb43804c986758d8512a3fddaa6f",
+   "bytes": 10731
+  },
+  {
+   "file": "api-v.1-documentation__group-users-collection__withdraw-a-group-user-api.md",
+   "url": "https://docs.channex.io/api-v.1-documentation/group-users-collection/withdraw-a-group-user-api.md",
+   "sha256": "c7a7e5f4daa3c81f4b62e000bda02bde6d7f40a0ece35836e1f4035508dcc7ec",
+   "bytes": 5960
+  },
+  {
+   "file": "api-v.1-documentation__groups-collection.md",
+   "url": "https://docs.channex.io/api-v.1-documentation/groups-collection.md",
+   "sha256": "3def6e99da13b502ce9e53566812446666fe41a5c2a22cc92016b9b55aa28bae",
+   "bytes": 13215
+  },
+  {
+   "file": "api-v.1-documentation__groups-collection__create-group-api.md",
+   "url": "https://docs.channex.io/api-v.1-documentation/groups-collection/create-group-api.md",
+   "sha256": "7b57c6bee91facd369a82d7de65f942fe0d01bc02fd9882caeec3fae37c0d5aa",
+   "bytes": 7501
+  },
+  {
+   "file": "api-v.1-documentation__groups-collection__delete-group-api.md",
+   "url": "https://docs.channex.io/api-v.1-documentation/groups-collection/delete-group-api.md",
+   "sha256": "5365e1a64a98f05420ad15cbca5dadbb38dc98d511abecfcf2e714e39825f71d",
+   "bytes": 4980
+  },
+  {
+   "file": "api-v.1-documentation__groups-collection__get-group-api.md",
+   "url": "https://docs.channex.io/api-v.1-documentation/groups-collection/get-group-api.md",
+   "sha256": "bad2e10e058eff18f49c9fe463d89ba16d406db462146ddb97324164f1506912",
+   "bytes": 6802
+  },
+  {
+   "file": "api-v.1-documentation__groups-collection__get-list-of-group-options-api.md",
+   "url": "https://docs.channex.io/api-v.1-documentation/groups-collection/get-list-of-group-options-api.md",
+   "sha256": "99195a59b55088b280488d71e08151181a87537f9b7078a2875a3b62ba96043f",
+   "bytes": 3185
+  },
+  {
+   "file": "api-v.1-documentation__groups-collection__get-list-of-groups-api.md",
+   "url": "https://docs.channex.io/api-v.1-documentation/groups-collection/get-list-of-groups-api.md",
+   "sha256": "5504844c82bfc609d7bf4c0124807d5c604be90a7acb01df7bea26ed9317cae3",
+   "bytes": 9885
+  },
+  {
+   "file": "api-v.1-documentation__groups-collection__update-group-api.md",
+   "url": "https://docs.channex.io/api-v.1-documentation/groups-collection/update-group-api.md",
+   "sha256": "10c091a61defb0ed761a187a71913bab2c727db426de75a6ded46f513d802e89",
+   "bytes": 9226
+  },
+  {
+   "file": "api-v.1-documentation__hotel-policy-collection.md",
+   "url": "https://docs.channex.io/api-v.1-documentation/hotel-policy-collection.md",
+   "sha256": "1eec621179d16345ebfe62174ca2c530ad0ad3bdc4bf0f042c175a3f20445480",
+   "bytes": 13222
+  },
+  {
+   "file": "api-v.1-documentation__hotels-collection.md",
+   "url": "https://docs.channex.io/api-v.1-documentation/hotels-collection.md",
+   "sha256": "7096ef83d9a3c992c1479ffcf55a57e7cd2a2e0d8f124eb288a1731868f31680",
+   "bytes": 12449
+  },
+  {
+   "file": "api-v.1-documentation__hotels-collection__create-property-api.md",
+   "url": "https://docs.channex.io/api-v.1-documentation/hotels-collection/create-property-api.md",
+   "sha256": "1c0631d39824d5731b4e24939a92ee0d9b2749c3fec2fb83d4ab92dc88d84f39",
+   "bytes": 36869
+  },
+  {
+   "file": "api-v.1-documentation__hotels-collection__delete-property-api.md",
+   "url": "https://docs.channex.io/api-v.1-documentation/hotels-collection/delete-property-api.md",
+   "sha256": "7767a0df2cec0760f3805b49e4c6f1aadedb0a690a4d73e8dde30e5e3df86fda",
+   "bytes": 5401
+  },
+  {
+   "file": "api-v.1-documentation__hotels-collection__get-list-of-properties-api.md",
+   "url": "https://docs.channex.io/api-v.1-documentation/hotels-collection/get-list-of-properties-api.md",
+   "sha256": "863f865723ee05e94a5e1a336c895bc5e8d96fbece3403e5f7f28c614f7de5ac",
+   "bytes": 25229
+  },
+  {
+   "file": "api-v.1-documentation__hotels-collection__get-list-of-property-options-api.md",
+   "url": "https://docs.channex.io/api-v.1-documentation/hotels-collection/get-list-of-property-options-api.md",
+   "sha256": "c344ba9738974938e097fa127fb88083ced5288cb790d82196a78ef8778a0109",
+   "bytes": 4685
+  },
+  {
+   "file": "api-v.1-documentation__hotels-collection__get-property-api.md",
+   "url": "https://docs.channex.io/api-v.1-documentation/hotels-collection/get-property-api.md",
+   "sha256": "6bee73e2924c8d920eeade689d5c57dd4a4f00bb44a320d68fd8c613e160baf2",
+   "bytes": 25549
+  },
+  {
+   "file": "api-v.1-documentation__hotels-collection__update-property-api.md",
+   "url": "https://docs.channex.io/api-v.1-documentation/hotels-collection/update-property-api.md",
+   "sha256": "a52edfdc319e361bfbdbfa2d4f2e2360e72b8978b8e4b4fe800ad68f73bcf776",
+   "bytes": 38481
+  },
+  {
+   "file": "api-v.1-documentation__messages-collection.md",
+   "url": "https://docs.channex.io/api-v.1-documentation/messages-collection.md",
+   "sha256": "9d10f4423069aa7a46b2fff6a9bf220e4334efb7a774a035f66b2ba0ec120155",
+   "bytes": 27501
+  },
+  {
+   "file": "api-v.1-documentation__payment-application-api.md",
+   "url": "https://docs.channex.io/api-v.1-documentation/payment-application-api.md",
+   "sha256": "120ed8578a0e5be320f84198cb1befcfa8b070369dd760c83235d9cf94779ad2",
+   "bytes": 26040
+  },
+  {
+   "file": "api-v.1-documentation__photos-collection.md",
+   "url": "https://docs.channex.io/api-v.1-documentation/photos-collection.md",
+   "sha256": "34346f59b614e3149b485e2537975c34f2bc7055df7001287000e2889aaa5647",
+   "bytes": 3273
+  },
+  {
+   "file": "api-v.1-documentation__photos-collection__create-photo-api.md",
+   "url": "https://docs.channex.io/api-v.1-documentation/photos-collection/create-photo-api.md",
+   "sha256": "c87bd86568632009ace8702c9d67756de03b0403343e2c6a2137711851a702fb",
+   "bytes": 11641
+  },
+  {
+   "file": "api-v.1-documentation__photos-collection__delete-photo-api.md",
+   "url": "https://docs.channex.io/api-v.1-documentation/photos-collection/delete-photo-api.md",
+   "sha256": "4ba8ed2136fcaabb6e7b7fc544c41b92493d6808f148fa7dbb4af844f298bac4",
+   "bytes": 4033
+  },
+  {
+   "file": "api-v.1-documentation__photos-collection__get-list-of-photos-api.md",
+   "url": "https://docs.channex.io/api-v.1-documentation/photos-collection/get-list-of-photos-api.md",
+   "sha256": "0f952d91955a963b91af3df9bc7038aab70b95696f0bbf3cb4d29b0f1355841f",
+   "bytes": 10382
+  },
+  {
+   "file": "api-v.1-documentation__photos-collection__get-photo-api.md",
+   "url": "https://docs.channex.io/api-v.1-documentation/photos-collection/get-photo-api.md",
+   "sha256": "e09461cc74d634780fbc930faed93855abb52c08fe6f284bf693e5daf1ac0c0d",
+   "bytes": 6606
+  },
+  {
+   "file": "api-v.1-documentation__photos-collection__update-photo-api.md",
+   "url": "https://docs.channex.io/api-v.1-documentation/photos-collection/update-photo-api.md",
+   "sha256": "985b5834c07e27e1eb00d7735fcf664fc626c93fd76bca2c58e32b557dea3f20",
+   "bytes": 10627
+  },
+  {
+   "file": "api-v.1-documentation__photos-collection__upload-photo-api.md",
+   "url": "https://docs.channex.io/api-v.1-documentation/photos-collection/upload-photo-api.md",
+   "sha256": "ef632e379363e4525294ad5eb78aa537984d9a273d7b4b122547cd34d755c474",
+   "bytes": 5484
+  },
+  {
+   "file": "api-v.1-documentation__pms-certification-tests.md",
+   "url": "https://docs.channex.io/api-v.1-documentation/pms-certification-tests.md",
+   "sha256": "94a812f6481a7e8e475de2c24f996ae25095b208859f32b3213fa9f2d184e654",
+   "bytes": 23046
+  },
+  {
+   "file": "api-v.1-documentation__property-size-limits.md",
+   "url": "https://docs.channex.io/api-v.1-documentation/property-size-limits.md",
+   "sha256": "34183e59df77c989b37620a9059b07a79d03c8879f6c39f49a67f77b99aff11f",
+   "bytes": 2028
+  },
+  {
+   "file": "api-v.1-documentation__property-users-collection.md",
+   "url": "https://docs.channex.io/api-v.1-documentation/property-users-collection.md",
+   "sha256": "894292be93402f7a0857cf2a82a258b3c79a7acf57c4434e73c537ba6dad8a72",
+   "bytes": 12230
+  },
+  {
+   "file": "api-v.1-documentation__property-users-collection__create-property-user-api.md",
+   "url": "https://docs.channex.io/api-v.1-documentation/property-users-collection/create-property-user-api.md",
+   "sha256": "944b16db674e3ed60a9895495011b62ec88bb262fd4612bae75abe790af561d0",
+   "bytes": 10643
+  },
+  {
+   "file": "api-v.1-documentation__property-users-collection__delete-property-user-api.md",
+   "url": "https://docs.channex.io/api-v.1-documentation/property-users-collection/delete-property-user-api.md",
+   "sha256": "3bbc654cc68b4090bd97e2a98d49fb8ba2ddfc899542d34942ddf71bbd8e0624",
+   "bytes": 5986
+  },
+  {
+   "file": "api-v.1-documentation__property-users-collection__get-list-of-property-users-api.md",
+   "url": "https://docs.channex.io/api-v.1-documentation/property-users-collection/get-list-of-property-users-api.md",
+   "sha256": "2ac363254d425ec321c5c9684691bacf4aa96c65ecffa1e2f491cbac461b0fdf",
+   "bytes": 7312
+  },
+  {
+   "file": "api-v.1-documentation__property-users-collection__get-property-user-api.md",
+   "url": "https://docs.channex.io/api-v.1-documentation/property-users-collection/get-property-user-api.md",
+   "sha256": "4f8f2ee8e7d2d1c93fc42ab2f23cfa0c20d176bf31443eeebed3371a8e57f3ce",
+   "bytes": 8131
+  },
+  {
+   "file": "api-v.1-documentation__property-users-collection__update-property-user-api.md",
+   "url": "https://docs.channex.io/api-v.1-documentation/property-users-collection/update-property-user-api.md",
+   "sha256": "34a49c02914dae5a55df0532e4487524cd223bb5e86ef1407870922bde828357",
+   "bytes": 11221
+  },
+  {
+   "file": "api-v.1-documentation__rate-limits.md",
+   "url": "https://docs.channex.io/api-v.1-documentation/rate-limits.md",
+   "sha256": "ff0c16df8a9a32acc83b4c364160980077385196ab2ee72d9fd166ead3a7508b",
+   "bytes": 6513
+  },
+  {
+   "file": "api-v.1-documentation__rate-plans-collection.md",
+   "url": "https://docs.channex.io/api-v.1-documentation/rate-plans-collection.md",
+   "sha256": "fd86eba32f517a7273f497aca83b3336c42bd59f815ff20d80cc9847a32ba0eb",
+   "bytes": 33658
+  },
+  {
+   "file": "api-v.1-documentation__rate-plans-collection__create-rate-plan-api.md",
+   "url": "https://docs.channex.io/api-v.1-documentation/rate-plans-collection/create-rate-plan-api.md",
+   "sha256": "f60a4571e70542887a53ada48bb93391ffc4bc3616cc049124b21c7994700c16",
+   "bytes": 42004
+  },
+  {
+   "file": "api-v.1-documentation__rate-plans-collection__delete-rate-plan-api.md",
+   "url": "https://docs.channex.io/api-v.1-documentation/rate-plans-collection/delete-rate-plan-api.md",
+   "sha256": "f574f0156e76e543bd3eb30283890d2d66a80de144f204bbc5071dba53190138",
+   "bytes": 5717
+  },
+  {
+   "file": "api-v.1-documentation__rate-plans-collection__get-list-of-rate-plan-options-api.md",
+   "url": "https://docs.channex.io/api-v.1-documentation/rate-plans-collection/get-list-of-rate-plan-options-api.md",
+   "sha256": "2b3692bb816496840c281b7ab08958dfea1586bf96c89393a339e4c726b20c33",
+   "bytes": 7295
+  },
+  {
+   "file": "api-v.1-documentation__rate-plans-collection__get-list-of-rate-plans-api.md",
+   "url": "https://docs.channex.io/api-v.1-documentation/rate-plans-collection/get-list-of-rate-plans-api.md",
+   "sha256": "f271ac0ed9e41c7f97bfc1d1c261261ceab695b4bcab6a7cf534d17e5fe9b345",
+   "bytes": 28473
+  },
+  {
+   "file": "api-v.1-documentation__rate-plans-collection__get-rate-plan-api.md",
+   "url": "https://docs.channex.io/api-v.1-documentation/rate-plans-collection/get-rate-plan-api.md",
+   "sha256": "3da9039681a270d02c886c43335ca9da2e9f796c2bed20c9b087f48b1acf0a04",
+   "bytes": 25036
+  },
+  {
+   "file": "api-v.1-documentation__rate-plans-collection__update-rate-plan-api.md",
+   "url": "https://docs.channex.io/api-v.1-documentation/rate-plans-collection/update-rate-plan-api.md",
+   "sha256": "c6d753fd5c45c1a872b48ebb0a48c8d2162a0fe93e1eded87882b028a447ec0e",
+   "bytes": 42206
+  },
+  {
+   "file": "api-v.1-documentation__reviews-collection.md",
+   "url": "https://docs.channex.io/api-v.1-documentation/reviews-collection.md",
+   "sha256": "06b975865d952c685c850fc95f38a87e8dbcc6f1a579d6344b39c1538e8e70b6",
+   "bytes": 40647
+  },
+  {
+   "file": "api-v.1-documentation__room-types-collection.md",
+   "url": "https://docs.channex.io/api-v.1-documentation/room-types-collection.md",
+   "sha256": "295a1aa821f94ccf7e2ecdeecc848f89c5577a93959ba259c153117e4cd10f8f",
+   "bytes": 18277
+  },
+  {
+   "file": "api-v.1-documentation__room-types-collection__create-room-type-api.md",
+   "url": "https://docs.channex.io/api-v.1-documentation/room-types-collection/create-room-type-api.md",
+   "sha256": "3ffc40b94bb56c9a916d24fe91223fd337be36382c137b14e499cf2f28a56cda",
+   "bytes": 18928
+  },
+  {
+   "file": "api-v.1-documentation__room-types-collection__delete-room-type-api.md",
+   "url": "https://docs.channex.io/api-v.1-documentation/room-types-collection/delete-room-type-api.md",
+   "sha256": "417c5441046c2e3b3320fd7da7ba54bbb21223e983fafe81c5789e371de89d86",
+   "bytes": 5346
+  },
+  {
+   "file": "api-v.1-documentation__room-types-collection__get-list-of-room-type-options-api.md",
+   "url": "https://docs.channex.io/api-v.1-documentation/room-types-collection/get-list-of-room-type-options-api.md",
+   "sha256": "4872a72e75602823c8abae5c6efd9e8d4fcb60319f6a7a89bacf67f8bb21f9c2",
+   "bytes": 6792
+  },
+  {
+   "file": "api-v.1-documentation__room-types-collection__get-list-of-room-types-api.md",
+   "url": "https://docs.channex.io/api-v.1-documentation/room-types-collection/get-list-of-room-types-api.md",
+   "sha256": "9a3431f1c427b95e78f060c4c84c91b5157947f47eec6f9ca2711a778295f60a",
+   "bytes": 15505
+  },
+  {
+   "file": "api-v.1-documentation__room-types-collection__get-room-type-api.md",
+   "url": "https://docs.channex.io/api-v.1-documentation/room-types-collection/get-room-type-api.md",
+   "sha256": "2ed3d42c543e7719176d20eb4d2cfe87d17e7b53006e5b34533781e18dd1d681",
+   "bytes": 12127
+  },
+  {
+   "file": "api-v.1-documentation__room-types-collection__update-room-type-api.md",
+   "url": "https://docs.channex.io/api-v.1-documentation/room-types-collection/update-room-type-api.md",
+   "sha256": "9f95b450b0291ad0fe672fe4e4ae92a6e6c98f7349e1184f764790194eb1c213",
+   "bytes": 19885
+  },
+  {
+   "file": "api-v.1-documentation__stripe-tokenization-app.md",
+   "url": "https://docs.channex.io/api-v.1-documentation/stripe-tokenization-app.md",
+   "sha256": "56567e4e030f2155433ceaf4faa45941a1cbf65e69cd143bf6962bba68464469",
+   "bytes": 4255
+  },
+  {
+   "file": "api-v.1-documentation__taxes-and-tax-sets.md",
+   "url": "https://docs.channex.io/api-v.1-documentation/taxes-and-tax-sets.md",
+   "sha256": "42d0733c938eec53eb890524e0ec86be443c26d303d822e54d5a56de75c45b82",
+   "bytes": 25600
+  },
+  {
+   "file": "api-v.1-documentation__webhook-collection.md",
+   "url": "https://docs.channex.io/api-v.1-documentation/webhook-collection.md",
+   "sha256": "e8abd4265507ae0ea8b0a997a79c94f59c510b29e4b114539509b0cc71e6d464",
+   "bytes": 20303
+  },
+  {
+   "file": "api-v.1-documentation__webhook-collection__create-signing-key-api.md",
+   "url": "https://docs.channex.io/api-v.1-documentation/webhook-collection/create-signing-key-api.md",
+   "sha256": "c23dd2b5418f084798ec38a027acab71c0c183de4c6a3361c066eea55f1b0731",
+   "bytes": 13575
+  },
+  {
+   "file": "api-v.1-documentation__webhook-collection__create-webhook-api.md",
+   "url": "https://docs.channex.io/api-v.1-documentation/webhook-collection/create-webhook-api.md",
+   "sha256": "65d628fd0e3f059108ec0de8f836544c544e47e96d43dc0531048ce9c169206c",
+   "bytes": 24717
+  },
+  {
+   "file": "api-v.1-documentation__webhook-collection__delete-signing-key-api.md",
+   "url": "https://docs.channex.io/api-v.1-documentation/webhook-collection/delete-signing-key-api.md",
+   "sha256": "5fbc8b065c08b6ede0c408af18be6481d6d8ed693c73e0207293a16e2f950721",
+   "bytes": 7744
+  },
+  {
+   "file": "api-v.1-documentation__webhook-collection__delete-webhook-api.md",
+   "url": "https://docs.channex.io/api-v.1-documentation/webhook-collection/delete-webhook-api.md",
+   "sha256": "3ea48d546138a3dac509978b6957af3e8313b1bc2cee937bebf1eaa8f6f35d33",
+   "bytes": 7642
+  },
+  {
+   "file": "api-v.1-documentation__webhook-collection__generate-secret-version-api.md",
+   "url": "https://docs.channex.io/api-v.1-documentation/webhook-collection/generate-secret-version-api.md",
+   "sha256": "649d09cdc85564c896d1075a82f0f0c4238eabdf1fe46959f4c742c0cbae685c",
+   "bytes": 13048
+  },
+  {
+   "file": "api-v.1-documentation__webhook-collection__get-list-of-signing-keys-api.md",
+   "url": "https://docs.channex.io/api-v.1-documentation/webhook-collection/get-list-of-signing-keys-api.md",
+   "sha256": "5f599941180e7ea6ee2681bf02d1b7107d564ab12ce8eda5262cbcb25f288ae3",
+   "bytes": 16099
+  },
+  {
+   "file": "api-v.1-documentation__webhook-collection__get-list-of-webhooks-api.md",
+   "url": "https://docs.channex.io/api-v.1-documentation/webhook-collection/get-list-of-webhooks-api.md",
+   "sha256": "fbcf47f3e5f550fa00e95c132d8d2b96a9b65bff912bbe774dd0128c19c609ec",
+   "bytes": 23514
+  },
+  {
+   "file": "api-v.1-documentation__webhook-collection__get-signing-key-api.md",
+   "url": "https://docs.channex.io/api-v.1-documentation/webhook-collection/get-signing-key-api.md",
+   "sha256": "194ab9b24c735527dcf64a71bd0a9008880bdf8a7872d201dde735536814e5fe",
+   "bytes": 11191
+  },
+  {
+   "file": "api-v.1-documentation__webhook-collection__get-webhook-api.md",
+   "url": "https://docs.channex.io/api-v.1-documentation/webhook-collection/get-webhook-api.md",
+   "sha256": "134011548cda877d8345d5a6e6ba59e31411eaf76d88dfdf1566e7a6336c2f9e",
+   "bytes": 19530
+  },
+  {
+   "file": "api-v.1-documentation__webhook-collection__hmac-signing.md",
+   "url": "https://docs.channex.io/api-v.1-documentation/webhook-collection/hmac-signing.md",
+   "sha256": "c811b75fbd4c585fcc9c1d104d21c0c880334986796bf0cb5c200956f5aee01b",
+   "bytes": 11349
+  },
+  {
+   "file": "api-v.1-documentation__webhook-collection__rotate-a-signing-key-api.md",
+   "url": "https://docs.channex.io/api-v.1-documentation/webhook-collection/rotate-a-signing-key-api.md",
+   "sha256": "2352b42402d0009df233f30bbf9e1c0978caa6434454159e424d92b18dee0cd3",
+   "bytes": 12863
+  },
+  {
+   "file": "api-v.1-documentation__webhook-collection__test-webhook-api.md",
+   "url": "https://docs.channex.io/api-v.1-documentation/webhook-collection/test-webhook-api.md",
+   "sha256": "868a5f1fd5f3a29e154add439f3e29eb17017932962ddcd7bb3c4286b89b718b",
+   "bytes": 34782
+  },
+  {
+   "file": "api-v.1-documentation__webhook-collection__update-signing-key-api.md",
+   "url": "https://docs.channex.io/api-v.1-documentation/webhook-collection/update-signing-key-api.md",
+   "sha256": "ce8a9119932be6d34464ae2e57ecee61c4df338054ae7a5b4df41aa6249582a6",
+   "bytes": 13596
+  },
+  {
+   "file": "api-v.1-documentation__webhook-collection__update-webhook-api.md",
+   "url": "https://docs.channex.io/api-v.1-documentation/webhook-collection/update-webhook-api.md",
+   "sha256": "9daf717892f81e2dd5a7610b7fd5db64e8c1c9c727773906948e5474ba23b2cd",
+   "bytes": 24753
+  },
+  {
+   "file": "application-documentation__channels-management.md",
+   "url": "https://docs.channex.io/application-documentation/channels-management.md",
+   "sha256": "1cfc7f84cd80ac4453d4c496f1ae3dc9c7dbd364c1036d6139dfd05ba788b209",
+   "bytes": 1997
+  },
+  {
+   "file": "application-documentation__inventory-management.md",
+   "url": "https://docs.channex.io/application-documentation/inventory-management.md",
+   "sha256": "4b654a05cb94cf2a8fc691834520053159fc62a6596e13fde0b6802fb20bea49",
+   "bytes": 5897
+  },
+  {
+   "file": "application-documentation__properties-and-groups-management.md",
+   "url": "https://docs.channex.io/application-documentation/properties-and-groups-management.md",
+   "sha256": "30a7c69dd9db1b264579d3023831c6c71bda4e203f2eb37ed3a2671c4d5455a7",
+   "bytes": 6752
+  },
+  {
+   "file": "application-documentation__rooms-management.md",
+   "url": "https://docs.channex.io/application-documentation/rooms-management.md",
+   "sha256": "c8fe14578f8d0d53de564932223e0d9861463e7444feae6472261bb4b5ca025c",
+   "bytes": 7751
+  },
+  {
+   "file": "channel-api-examples__airbnb.md",
+   "url": "https://docs.channex.io/channel-api-examples/airbnb.md",
+   "sha256": "1ca4a3a0b5e3864ad9007272903658d21952e2e6996b5f89be81ae7c0561c4ec",
+   "bytes": 108635
+  },
+  {
+   "file": "channel-api-examples__booking.com.md",
+   "url": "https://docs.channex.io/channel-api-examples/booking.com.md",
+   "sha256": "a6615a39c84260450ddda619a90fec68204ddd6719a4b751f4774dfccd746e67",
+   "bytes": 21196
+  },
+  {
+   "file": "channel-mapping-guides__airbnb.md",
+   "url": "https://docs.channex.io/channel-mapping-guides/airbnb.md",
+   "sha256": "ec12e161158103ba388e8116005618bac0da679500fa8719239199899a655c4b",
+   "bytes": 11513
+  },
+  {
+   "file": "channel-mapping-guides__booking.com.md",
+   "url": "https://docs.channex.io/channel-mapping-guides/booking.com.md",
+   "sha256": "35de37002f255743270a83b1224a6e2ed2c403036c7412dd1c451922338170c5",
+   "bytes": 9446
+  },
+  {
+   "file": "channel-mapping-guides__vrbo.md",
+   "url": "https://docs.channex.io/channel-mapping-guides/vrbo.md",
+   "sha256": "cd4e7f19cbd98b058863b52b03b7b5ea7d92eb9e85df2b8351c62e30e36aabb1",
+   "bytes": 3598
+  },
+  {
+   "file": "guides__test-account-for-booking.com.md",
+   "url": "https://docs.channex.io/guides/test-account-for-booking.com.md",
+   "sha256": "05dc7a47ef14810f765c5dffcacb529d524fa8d38916d66ffd1d6b807326d03f",
+   "bytes": 4960
+  },
+  {
+   "file": "guides__test-accounts-for-airbnb.md",
+   "url": "https://docs.channex.io/guides/test-accounts-for-airbnb.md",
+   "sha256": "4a3f612af0254c98ee4dd8af0544c8d5f0d81d24b47e7dfb4004d09402deca09",
+   "bytes": 1138
+  },
+  {
+   "file": "llms.txt",
+   "url": "https://docs.channex.io/llms.txt",
+   "sha256": "5fcb1cec49b20e002fa0b017275ce243adb61ef1c0fb80c557575d7382ebfdec",
+   "bytes": 30377
+  }
+ ]
+}

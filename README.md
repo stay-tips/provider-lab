@@ -148,11 +148,18 @@ curl 'http://127.0.0.1:9091/api/traffic'
 
 ## Verification
 
+For each change, run only the fast tests of the touched area (the test files of the modified
+modules and of their direct users), as described in [AGENTS.md](AGENTS.md):
+
 ```bash
-.venv/bin/ruff check .
-.venv/bin/pytest
-docker compose up --build
+.venv/bin/ruff check <changed files>
+.venv/bin/pytest tests/test_<touched area>.py
 ```
+
+Do not run the full suite, a test-by-test comparison with `main` or heavy tests (Docker build,
+real sandbox parity) for a single change; documentation-only changes need no tests. The full
+suite (`.venv/bin/pytest`) runs once a day, at night, on `main`; failing tests become a task the
+next day.
 
 The complete product boundary and delivery phases remain in [SPEC.md](SPEC.md).
 

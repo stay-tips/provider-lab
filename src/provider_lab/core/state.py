@@ -6,6 +6,7 @@ from typing import Any
 
 from provider_lab.core.clock import DeterministicClock
 from provider_lab.models import ApifyRun, CallbackRecord, FaultRule, TrafficEntry
+from provider_lab.providers.channex.scenarios import default_ota_hotels
 
 
 class InMemoryStateStore:
@@ -150,6 +151,9 @@ class InMemoryStateStore:
                 "groups": {},
                 "message_threads": {},
                 "booking_revisions": {},
+                "channels": {},
+                "connection_links": {},
+                "ota_hotels": default_ota_hotels(),
             },
             "openapi-sdi": {
                 "business_registry_configurations": {},

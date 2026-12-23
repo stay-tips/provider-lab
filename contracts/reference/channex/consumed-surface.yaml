@@ -1,4 +1,4 @@
-schema: stay-tips-consumer-contract/v1
+schema: stay-tips-consumer-contract/v2
 provider: channex
 status: implemented
 base_path: /channex/api/v1
@@ -7,38 +7,97 @@ authentication:
 sources:
   consumer_code:
     - ../api/integrations/channex/client.py
+    - ../api/integrations/channex/channel_connection_service.py
+    - ../api/integrations/channex/airbnb_mapping_service.py
     - ../api/integrations/channex/webhooks.py
+  # Official OpenAPI 3.1, assembled from the fragments embedded in docs.channex.io pages.
+  # Pages, retrieval date and SHA-256 per document: openapi/sources.json.
+  # Refresh: python scripts/official_specs.py channex --out contracts/reference/channex/openapi
+  official_specs:
+    - openapi/channex-channels.openapi.json
+    - openapi/channex-properties.openapi.json
+    - openapi/channex-public-api.openapi.json
+  guides:
+    - https://docs.channex.io/api-v.1-documentation/channel-api.md
+    - https://docs.channex.io/channel-api-examples/booking.com.md
+    - https://docs.channex.io/channel-api-examples/airbnb.md
+    - https://docs.channex.io/api-v.1-documentation/channel-codes.md
+
+# status:
+#   implemented    the Lab simulates it; shapes not yet compared with Channex staging
+#   verified       the Lab's answer matched Channex staging (part (d), needs CEO approval)
+#   not_simulated  the API calls it but the Lab does not serve it (reason required)
+# lab_only: true   served by the Lab but not called by the API on main (kept for older builds)
 operations:
-  - { id: create_property, method: POST, path: /properties }
-  - { id: update_property, method: PUT, path: "/properties/{property_id}" }
-  - { id: list_properties, method: GET, path: /properties }
-  - { id: create_room_type, method: POST, path: /room_types }
-  - { id: update_room_type, method: PUT, path: "/room_types/{room_type_id}" }
-  - { id: create_rate_plan, method: POST, path: /rate_plans }
-  - { id: update_rate_plan, method: PUT, path: "/rate_plans/{rate_plan_id}" }
-  - { id: create_tax, method: POST, path: /taxes }
-  - { id: create_tax_set, method: POST, path: /tax_sets }
-  - { id: list_tax_sets, method: GET, path: /tax_sets, query: ["filter[property_id]"] }
-  - { id: push_restrictions, method: POST, path: /restrictions }
-  - { id: push_availability, method: POST, path: /availability }
-  - { id: get_availability, method: GET, path: /availability }
-  - { id: create_hotel_policy, method: POST, path: /hotel_policies }
-  - { id: update_hotel_policy, method: PUT, path: "/hotel_policies/{policy_id}" }
-  - { id: create_cancellation_policy, method: POST, path: /cancellation_policies }
-  - { id: update_cancellation_policy, method: PUT, path: "/cancellation_policies/{policy_id}" }
-  - { id: list_property_facilities, method: GET, path: /property_facilities }
-  - { id: create_group, method: POST, path: /groups }
-  - { id: update_group, method: PUT, path: "/groups/{group_id}" }
-  - { id: add_property_to_group, method: POST, path: "/groups/{group_id}/properties/{property_id}" }
-  - { id: create_one_time_token, method: POST, path: /auth/one_time_token }
-  - { id: list_message_threads, method: GET, path: /message_threads }
-  - { id: get_message_thread, method: GET, path: "/message_threads/{thread_id}" }
-  - { id: list_thread_messages, method: GET, path: "/message_threads/{thread_id}/messages" }
-  - { id: send_message, method: POST, path: "/message_threads/{thread_id}/messages" }
-  - { id: close_thread, method: POST, path: "/message_threads/{thread_id}/close" }
-  - { id: mark_no_reply, method: POST, path: "/message_threads/{thread_id}/no_reply_needed" }
-  - { id: booking_revision_feed, method: GET, path: /booking_revisions/feed }
-  - { id: ack_booking_revision, method: POST, path: "/booking_revisions/{revision_id}/ack" }
+  # Properties, rooms, rate plans
+  - { id: create_property, method: POST, path: /properties, status: implemented }
+  - { id: update_property, method: PUT, path: "/properties/{property_id}", status: implemented }
+  - { id: list_properties, method: GET, path: /properties, status: implemented }
+  - { id: get_property, method: GET, path: "/properties/{property_id}", status: implemented, lab_only: true,
+      note: "Named in STA-12; not called by api main at 158cb40f3" }
+  - { id: create_room_type, method: POST, path: /room_types, status: implemented }
+  - { id: update_room_type, method: PUT, path: "/room_types/{room_type_id}", status: implemented }
+  - { id: create_rate_plan, method: POST, path: /rate_plans, status: implemented }
+  - { id: update_rate_plan, method: PUT, path: "/rate_plans/{rate_plan_id}", status: implemented }
+  - { id: get_rate_plan, method: GET, path: "/rate_plans/{rate_plan_id}", status: implemented }
+  - { id: delete_rate_plan, method: DELETE, path: "/rate_plans/{rate_plan_id}", status: implemented }
+  - { id: create_tax, method: POST, path: /taxes, status: implemented }
+  - { id: create_tax_set, method: POST, path: /tax_sets, status: implemented }
+  - { id: list_tax_sets, method: GET, path: /tax_sets, query: ["filter[property_id]"], status: implemented, lab_only: true }
+  # ARI
+  - { id: push_restrictions, method: POST, path: /restrictions, status: implemented }
+  - { id: push_availability, method: POST, path: /availability, status: implemented }
+  - { id: get_availability, method: GET, path: /availability, status: implemented, lab_only: true }
+  # Policies, facilities, groups
+  - { id: create_hotel_policy, method: POST, path: /hotel_policies, status: implemented }
+  - { id: update_hotel_policy, method: PUT, path: "/hotel_policies/{policy_id}", status: implemented }
+  - { id: create_cancellation_policy, method: POST, path: /cancellation_policies, status: implemented }
+  - { id: update_cancellation_policy, method: PUT, path: "/cancellation_policies/{policy_id}", status: implemented }
+  - { id: list_property_facilities, method: GET, path: /property_facilities, status: implemented }
+  - { id: create_group, method: POST, path: /groups, status: implemented }
+  - { id: update_group, method: PUT, path: "/groups/{group_id}", status: implemented }
+  - { id: add_property_to_group, method: POST, path: "/groups/{group_id}/properties/{property_id}", status: implemented }
+  - { id: create_one_time_token, method: POST, path: /auth/one_time_token, status: implemented, lab_only: true }
+  # Messages
+  - { id: list_message_threads, method: GET, path: /message_threads, status: implemented }
+  - { id: get_message_thread, method: GET, path: "/message_threads/{thread_id}", status: implemented, lab_only: true }
+  - { id: list_thread_messages, method: GET, path: "/message_threads/{thread_id}/messages", status: implemented }
+  - { id: send_message, method: POST, path: "/message_threads/{thread_id}/messages", status: implemented }
+  - { id: close_thread, method: POST, path: "/message_threads/{thread_id}/close", status: implemented }
+  - { id: mark_no_reply, method: POST, path: "/message_threads/{thread_id}/no_reply_needed", status: implemented }
+  # Booking revisions
+  - { id: booking_revision_feed, method: GET, path: /booking_revisions/feed, status: implemented }
+  - { id: get_booking_revision, method: GET, path: "/booking_revisions/{revision_id}", status: implemented }
+  - { id: ack_booking_revision, method: POST, path: "/booking_revisions/{revision_id}/ack", status: implemented }
+  # Channel connections (validated against the official spec by tests/test_channex_official_schema.py)
+  - { id: test_channel_connection, method: POST, path: /channels/test_connection, status: implemented }
+  - { id: channel_mapping_details, method: POST, path: /channels/mapping_details, status: implemented }
+  - { id: channel_connection_details, method: POST, path: /channels/connection_details, status: implemented }
+  - { id: create_channel, method: POST, path: /channels, status: implemented }
+  - { id: list_channels, method: GET, path: /channels, status: implemented, lab_only: true,
+      note: "Named in STA-12 (needed by STA-15 T3.4); not called by api main at 158cb40f3" }
+  - { id: get_channel, method: GET, path: "/channels/{channel_id}", status: implemented }
+  - { id: activate_channel, method: POST, path: "/channels/{channel_id}/activate", status: implemented }
+  - { id: airbnb_listings, method: GET, path: "/channels/{channel_id}/action/listings", status: implemented }
+  - { id: map_airbnb_listing, method: POST, path: "/channels/{channel_id}/mappings", status: implemented }
+  - { id: airbnb_connection_link, method: POST, path: /meta/airbnb/connection_link, status: implemented }
+
+channel_scenarios:
+  # Synthetic hotels: src/provider_lab/providers/channex/scenarios.py (dataset "ota_hotels").
+  hotel_id:
+    adapters: [BookingCom, Expedia, Agoda]
+    ready_hotels: ["BookingCom:1000001 (Standard)", "BookingCom:1000002 (OBP)", "Expedia:2000001", "Agoda:3000001"]
+    not_ready_hotels: ["BookingCom:1000009", "any unknown hotel_id"]
+    rules: "one connection per hotel_id; read-only OTA rates refused in a mapping; activation needs a mapping"
+  airbnb_authorization_link:
+    adapter: AirBNB   # code ABB; adapter string not yet verified on staging
+    consent_page: "GET /channex/lab/airbnb/authorize/{link_id}?decision=allow|deny"
+    redirects: "redirect_uri?success=true&channel_id=..&token=.. | failure_redirect_uri?success=false"
+    link_validity: "2 hours of Lab clock time, single use"
+  vrbo:
+    adapter: VRBO     # code VRB; adapter string undocumented, not yet verified on staging
+    rules: "no Hotel ID probe (422) and no listings action (400); a connection exists only once created"
+
 webhooks:
   authentication: "X-Webhook-Secret shared secret with rotation support"
   state: "booking/message events are persisted, deduplicated and acknowledged"

@@ -13,6 +13,9 @@ sources:
     - ../../../docs/alloggiati-web/tipo_alloggiato.csv
   consumer_code:
     - ../api/integrations/compliance/alloggiati/client.py
+  # Official WSDL pinned in the Lab: source, origin, date and SHA-256 in wsdl/sources.json.
+  # scripts/drift_report.py checks it against the API's vendored copy and the Lab's own WSDL.
+  official_wsdl: wsdl/service.wsdl
   wsdl:
     - ../api/integrations/compliance/alloggiati/wsdl/service.wsdl
 protocol:

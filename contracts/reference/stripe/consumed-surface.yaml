@@ -17,6 +17,9 @@ sources:
     - ../api/payments/payout_stripe_connect.py
     - ../api/bookings/booking_cancellation_service.py
     - ../api/subscription/
+    - ../api/subscription/subscription_read_service.py   # Invoice.list (STA-47, api#4802)
+    - ../api/subscription/billing_portal_client.py       # billing_portal.Session.create (STA-47)
+    - "../api/payments/provider_clients.py on api branch fix/4003-collection-fee-port   # BalanceTransaction.retrieve"
     - ../api/integrations/stripe_connect_service.py
   official_spec: "https://github.com/stripe/openapi (not pinned in the Lab yet)"
 
@@ -33,6 +36,12 @@ verification:
       environment: "Stripe test mode (api.stripe.com, sk_test_ key, no Connect)"
       provider_api_version: "2026-02-25.clover"
       report: "STA-51 document verifica-ambienti-prova"
+    - date: "2026-12-24"
+      run: "20261224183331"
+      environment: "Stripe test mode (api.stripe.com, sk_test_ key, no Connect)"
+      provider_api_version: "2026-02-25.clover"
+      scope: "STA-66: Invoice.list, billing_portal.Session.create, BalanceTransaction.retrieve (25 steps, 0 differences)"
+      report: "STA-66 final comment"
 
 # status: implemented | verified | not_simulated (see contracts/reference/channex/consumed-surface.yaml)
 operations:
@@ -45,6 +54,13 @@ operations:
   - { id: create_transfer, sdk: Transfer.create, method: POST, path: /transfers, status: implemented,
       verification: "2026-12-23: not verified, Stripe Connect is not configured on the test account" }
   - { id: create_refund, sdk: Refund.create, method: POST, path: /refunds, status: verified, verified_on: "2026-12-23" }
+  # STA-66: whole resources, defaults included (same rule as Channex in STA-54).
+  - { id: list_invoices, sdk: Invoice.list, method: GET, path: /invoices, status: verified, verified_on: "2026-12-24",
+      lab_seed: "POST /stripe/lab/invoices (the API only lists invoices; Stripe Billing issues them)" }
+  - { id: create_billing_portal_session, sdk: billing_portal.Session.create, method: POST, path: /billing_portal/sessions, status: verified, verified_on: "2026-12-24",
+      lab_page: "GET /stripe/lab/billing_portal/{session_id} (the session url)" }
+  - { id: retrieve_balance_transaction, sdk: BalanceTransaction.retrieve, method: GET, path: "/balance_transactions/{transaction_id}", status: verified, verified_on: "2026-12-24",
+      note: "created when the Lab captures a charge; its id is in the charges of GET /api/providers/stripe/state (management app). Used by api branch fix/4003-collection-fee-port, not on main yet" }
 
   # Called by api main but not simulated: known gaps, reported by scripts/check_api_surface.py.
   - { id: create_checkout_session, sdk: checkout.Session.create, method: POST, path: /checkout/sessions, status: not_simulated,
@@ -69,12 +85,8 @@ operations:
       reason: "host subscription billing (marketplace_billing.py); outside STA-12 scope" }
   - { id: retrieve_price, sdk: Price.retrieve, method: GET, path: "/prices/{price_id}", status: not_simulated,
       reason: "host subscription billing (marketplace_billing.py); outside STA-12 scope" }
-  - { id: list_invoices, sdk: Invoice.list, method: GET, path: /invoices, status: not_simulated,
-      reason: "subscription_read_service.py sets stripe.api_key without configure_stripe, so STRIPE_API_BASE is not applied there" }
   - { id: retrieve_billing_portal_configuration, sdk: billing_portal.Configuration.retrieve, method: GET, path: "/billing_portal/configurations/{configuration_id}", status: not_simulated,
       reason: "host subscription billing (marketplace_billing.py); outside STA-12 scope" }
-  - { id: create_billing_portal_session, sdk: billing_portal.Session.create, method: POST, path: /billing_portal/sessions, status: not_simulated,
-      reason: "billing_portal_client.py sets stripe.api_key without configure_stripe, so STRIPE_API_BASE is not applied there" }
 
 webhooks:
   signature_header: Stripe-Signature

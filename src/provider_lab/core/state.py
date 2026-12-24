@@ -175,6 +175,13 @@ class InMemoryStateStore:
                 "payment_intents": {},
                 "transfers": {},
                 "refunds": {},
+                # Charges are not served (no Charge.retrieve): they hold the id of the balance
+                # transaction, readable through GET /api/providers/stripe/state (management app).
+                "charges": {},
+                "balance_transactions": {},
+                "invoices": {},
+                "billing_portal_configurations": {},
+                "billing_portal_sessions": {},
                 "idempotency": {},
             },
             "alloggiatiweb": {

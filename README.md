@@ -60,7 +60,7 @@ the container is recreated.
 | Channex | Implemented: whole property, inventory, ARI, channels, Messages app, webhooks | HTTP JSON | `/channex/api/v1` | 93 |
 | OpenAPI SDI | Implemented | HTTP JSON/XML + OAuth | `/sdi` | 10 workflows / 13 routes |
 | Turismo5 / ROSS1000 | Implemented | SOAP 1.1/WSDL | `/turismo5/service` | 2 |
-| Stripe | Implemented | HTTP form/JSON | `/stripe/v1` | 7 |
+| Stripe | Implemented: payments, refunds, balance transactions, invoices, Billing Portal sessions | HTTP form/JSON | `/stripe/v1` | 11 |
 | AlloggiatiWeb | Implemented from official manuals/tables | SOAP 1.1/1.2 + WSDL | `/alloggiati/service.asmx` | 13 |
 | OpenAPI e-signature | Implemented | HTTP JSON/PDF | `/esignature` | 3 |
 | AirROI | Implemented | HTTP JSON | `/airroi/v1` | 20 |
@@ -208,6 +208,31 @@ Rules of the Channex run, on top of the `PLAB-VERIFY-` prefix and the final swee
 
 The official documentation pages are pinned in `contracts/reference/channex/docs/` (URL and
 SHA-256 in `sources.json`; refresh or check with `scripts/official_specs.py channex-docs`).
+
+### Stripe: invoices, Billing Portal, balance transactions (STA-66)
+
+`Invoice.list`, `billing_portal.Session.create` and `BalanceTransaction.retrieve` answer the whole
+resource as Stripe test mode does with API version `2026-02-25.clover`, defaults included
+(`src/provider_lab/providers/stripe/billing.py`); all three were verified on 2026-12-24.
+
+- **Invoices.** The API only lists them, Stripe Billing issues them: in the Lab
+  `POST /stripe/lab/invoices` with `{"customer", "amount", "currency"?, "status"?, "description"?,
+  "line_description"?, "metadata"?}` issues a one-line invoice for a Lab customer (`status`
+  `draft`, `open` (default), `paid` out of band, `void`). `Invoice.list` filters by `customer` and
+  `status`, newest first, paged with `limit`/`starting_after`/`ending_before`;
+  `hosted_invoice_url` and `invoice_pdf` are Lab pages under `/stripe/lab/invoices/`.
+- **Billing Portal.** A session on the account's default configuration (created with the first
+  session); its `url` is a Lab page with the link back to `return_url`.
+- **Balance transactions.** Capturing a charge (automatic or `PaymentIntent.capture`) creates its
+  `txn_` on the captured amount, with the fee test mode charged on `pm_card_visa` (3.15% +
+  €0.25), `status: pending` and `available_on` seven days later at midnight UTC. The API learns
+  the id from the charge webhook, which the Lab does not send yet: read it in the `charges` of
+  `GET /api/providers/stripe/state` (management app).
+
+In the Stripe run the invoices are issued with `InvoiceItem.create` + `Invoice.create`
+(`auto_advance=false`, so Stripe never charges) + finalize, the second paid out of band (no money
+moves); the open one is voided at the end. The Billing Portal step creates only a session, with
+`return_url` `https://example.com/plab-verify`.
 
 ## Contract references
 

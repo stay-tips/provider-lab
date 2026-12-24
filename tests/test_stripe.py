@@ -143,3 +143,169 @@ def test_stripe_api_version_is_pinned(clients):
     )
     assert other.status_code == 400
     assert other.json()["error"]["code"] == "api_version_mismatch"
+
+
+def test_stripe_balance_transaction_of_captured_charge(clients):
+    """The partial capture creates the charge's balance transaction, fee as in test mode."""
+    provider, management = clients
+    intent = provider.post(
+        "/stripe/v1/payment_intents", headers=AUTH, data={**HOLD, "amount": "12000"}
+    ).json()
+    charges = management.get("/api/providers/stripe/state").json()["charges"]
+    assert charges[intent["latest_charge"]]["balance_transaction"] is None  # not captured yet
+    provider.post(
+        f"/stripe/v1/payment_intents/{intent['id']}/capture",
+        headers=AUTH,
+        data={"amount_to_capture": "8000"},
+    )
+    state = management.get("/api/providers/stripe/state").json()
+    transaction_id = state["charges"][intent["latest_charge"]]["balance_transaction"]
+    assert transaction_id.startswith("txn_")
+
+    transaction = provider.get(f"/stripe/v1/balance_transactions/{transaction_id}", headers=AUTH)
+    assert transaction.status_code == 200
+    body = transaction.json()
+    assert (body["object"], body["type"], body["status"]) == (
+        "balance_transaction", "charge", "pending"
+    )
+    assert (body["amount"], body["fee"], body["net"]) == (8000, 277, 7723)
+    assert body["currency"] == "eur"
+    assert body["source"] == intent["latest_charge"]
+    assert body["fee_details"] == [
+        {
+            "amount": 277,
+            "application": None,
+            "currency": "eur",
+            "description": "Stripe processing fees",
+            "type": "stripe_fee",
+        }
+    ]
+    assert body["available_on"] % 86400 == 0 and body["available_on"] > body["created"]
+
+    automatic = provider.post(
+        "/stripe/v1/payment_intents",
+        headers=AUTH,
+        data={**HOLD, "amount": "12000", "capture_method": "automatic"},
+    ).json()
+    state = management.get("/api/providers/stripe/state").json()
+    second = state["charges"][automatic["latest_charge"]]["balance_transaction"]
+    fee = provider.get(f"/stripe/v1/balance_transactions/{second}", headers=AUTH).json()["fee"]
+    assert fee == 403  # observed on Stripe test mode for 120.00 EUR with pm_card_visa
+
+    missing = provider.get("/stripe/v1/balance_transactions/txn_missing", headers=AUTH)
+    assert missing.status_code == 404
+    assert missing.json()["error"] == {
+        "type": "invalid_request_error",
+        "code": "resource_missing",
+        "message": "No such balance transaction: 'txn_missing'",
+        "param": "id",
+    }
+
+
+def _customer(provider, name="PLAB customer"):
+    return provider.post("/stripe/v1/customers", headers=AUTH, data={"name": name}).json()["id"]
+
+
+def test_stripe_invoice_list_seeded_through_the_lab(clients):
+    provider, _ = clients
+    customer = _customer(provider)
+    empty = provider.get(f"/stripe/v1/invoices?customer={customer}&limit=100", headers=AUTH)
+    assert empty.json() == {"object": "list", "data": [], "has_more": False, "url": "/v1/invoices"}
+
+    seeded = []
+    for status in ("open", "paid", "draft"):
+        response = provider.post(
+            "/stripe/lab/invoices",
+            json={
+                "customer": customer,
+                "amount": 4900,
+                "status": status,
+                "description": "Plan",
+                "line_description": "Plan · month",
+                "metadata": {"plan": "pro"},
+            },
+        )
+        assert response.status_code == 201
+        seeded.append(response.json())
+    other = _customer(provider, "Other")
+    provider.post("/stripe/lab/invoices", json={"customer": other, "amount": 100})
+
+    listed = provider.get(f"/stripe/v1/invoices?customer={customer}", headers=AUTH).json()
+    assert [item["id"] for item in listed["data"]] == [item["id"] for item in reversed(seeded)]
+    draft, paid, opened = listed["data"]
+    # The fields the API reads (subscription_read_service._invoice_row).
+    assert (opened["status"], opened["amount_due"], opened["amount_paid"]) == ("open", 4900, 0)
+    assert (paid["status"], paid["amount_paid"], paid["amount_remaining"]) == ("paid", 4900, 0)
+    assert opened["number"].endswith("-0001") and paid["number"].endswith("-0002")
+    assert opened["number"][:8] == paid["number"][:8]
+    assert draft["number"] is None and draft["hosted_invoice_url"] is None
+    assert opened["customer_name"] == "PLAB customer"
+    assert opened["lines"]["data"][0]["description"] == "Plan · month"
+    assert opened["metadata"] == {"plan": "pro"}
+    for key in ("created", "period_start", "period_end", "currency"):
+        assert opened[key] is not None
+
+    assert provider.get(opened["hosted_invoice_url"]).status_code == 200
+    pdf = provider.get(opened["invoice_pdf"])
+    assert pdf.headers["content-type"] == "application/pdf"
+    assert pdf.content.startswith(b"%PDF-")
+
+    first = provider.get(f"/stripe/v1/invoices?customer={customer}&limit=1", headers=AUTH).json()
+    assert first["has_more"] is True and len(first["data"]) == 1
+    rest = provider.get(
+        f"/stripe/v1/invoices?customer={customer}&limit=10&starting_after={first['data'][0]['id']}",
+        headers=AUTH,
+    ).json()
+    assert [item["id"] for item in rest["data"]] == [paid["id"], opened["id"]]
+    assert rest["has_more"] is False
+    only_paid = provider.get(
+        f"/stripe/v1/invoices?customer={customer}&status=paid", headers=AUTH
+    ).json()
+    assert [item["id"] for item in only_paid["data"]] == [paid["id"]]
+    assert len(provider.get("/stripe/v1/invoices", headers=AUTH).json()["data"]) == 4
+
+    missing = provider.get("/stripe/v1/invoices?customer=cus_missing", headers=AUTH)
+    assert missing.status_code == 400
+    assert missing.json()["error"]["code"] == "resource_missing"
+    assert missing.json()["error"]["param"] == "customer"
+    refused = provider.post("/stripe/lab/invoices", json={"customer": "cus_missing", "amount": 1})
+    assert refused.status_code == 404
+    invalid = provider.post("/stripe/lab/invoices", json={"customer": customer, "status": "x"})
+    assert invalid.status_code == 422
+
+
+def test_stripe_billing_portal_session(clients):
+    provider, _ = clients
+    customer = _customer(provider)
+    data = {"customer": customer, "return_url": "https://example.com/plab-verify"}
+    created = provider.post("/stripe/v1/billing_portal/sessions", headers=AUTH, data=data)
+    assert created.status_code == 200
+    session = created.json()
+    assert session["id"].startswith("bps_")
+    assert session["configuration"].startswith("bpc_")
+    assert (session["object"], session["customer"], session["livemode"]) == (
+        "billing_portal.session", customer, False
+    )
+    assert session["return_url"] == "https://example.com/plab-verify"
+    for key in ("after_expiration", "customer_account", "flow", "locale", "on_behalf_of"):
+        assert session[key] is None
+    page = provider.get(session["url"])
+    assert page.status_code == 200 and "https://example.com/plab-verify" in page.text
+    again = provider.post("/stripe/v1/billing_portal/sessions", headers=AUTH, data=data).json()
+    assert again["configuration"] == session["configuration"]
+    assert again["id"] != session["id"]
+
+    no_customer = provider.post(
+        "/stripe/v1/billing_portal/sessions", headers=AUTH, data={"return_url": "https://x.test"}
+    )
+    assert no_customer.status_code == 400
+    assert no_customer.json()["error"] == {
+        "type": "invalid_request_error",
+        "code": "parameter_missing",
+        "message": "Must provide customer or customer_account.",
+    }
+    unknown = provider.post(
+        "/stripe/v1/billing_portal/sessions", headers=AUTH, data={"customer": "cus_missing"}
+    )
+    assert unknown.status_code == 400
+    assert unknown.json()["error"]["param"] == "customer"

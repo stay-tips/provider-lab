@@ -90,6 +90,18 @@ def test_redact_masks_keys_ids_and_given_secrets():
         assert secret not in masked
 
 
+def test_redact_masks_billing_ids_and_hosted_url_secrets():
+    text = (
+        "in_1UqGhPBRc9 il_1UqGhPBRc9 ii_1UqGhPBRc9 bps_1UqGhTBRc9 bpc_1UqGhTBRc9 "
+        "price_1UqGhPBRc9 prod_Vs0ijZvl7F txn_3UqGhSBRc9 "
+        "https://billing.stripe.com/p/session?secret=test_YWNjdF8xT2xweEpCUmM5S21BYjlK "
+        "https://invoice.stripe.com/i/acct_1OlpxJBRc9/test_YWNjdF8xT2xweEpCUmM5S21BYjlK?s=ap"
+    )
+    masked = verify.redact(text)
+    for secret in ("1UqGh", "Vs0ijZ", "3UqGh", "YWNjdF8x", "1OlpxJ"):
+        assert secret not in masked
+
+
 def test_shape_comparison_reports_lab_only_fields_and_type_changes():
     lab = verify.Exchange(200, {"id": "a", "rate": 1, "extra": "x"}, "")
     live = verify.Exchange(200, {"id": "b", "rate": "1.00", "more": True}, "")

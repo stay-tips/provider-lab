@@ -39,6 +39,7 @@ SIMULATED = {"implemented", "verified"}
 STRIPE_SDK_ROUTES: dict[str, tuple[str, str] | None] = {
     "Account.create": ("POST", "/accounts"),
     "Account.retrieve": ("GET", "/accounts/{}"),
+    "BalanceTransaction.retrieve": ("GET", "/balance_transactions/{}"),
     "Customer.create": ("POST", "/customers"),
     "Invoice.list": ("GET", "/invoices"),
     "OAuth.token": ("POST", "connect:/oauth/token"),

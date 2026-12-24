@@ -146,6 +146,56 @@ curl 'http://127.0.0.1:9090/apify/v2/actor-runs/run-000001?token=synthetic'
 curl 'http://127.0.0.1:9091/api/traffic'
 ```
 
+## Exercise AlloggiatiWeb with the Lab clock
+
+The API's `.env.example` points `ALLOGGIATI_SERVICE_URL` at port `19090`. Start the Lab on that
+port (management API on `19091`):
+
+```bash
+PROVIDER_LAB_HOST=127.0.0.1 PROVIDER_LAB_PROVIDER_PORT=19090 PROVIDER_LAB_MANAGEMENT_PORT=19091 \
+  .venv/bin/provider-lab
+# API side: ALLOGGIATI_SERVICE_URL=http://127.0.0.1:19090/alloggiati/service.asmx
+```
+
+**Clock.** The Lab starts at `2026-01-01T00:00:00Z` (`PROVIDER_LAB_INITIAL_TIME`). Set it with
+`PUT /api/clock` on the management port. The body is `{"now": <ISO 8601 datetime>}`. Give it an
+offset, because the Lab stores and returns the time in UTC. Read it back with `GET /api/clock`.
+`POST /api/reset` puts it back to the initial time.
+
+```bash
+curl -X PUT http://127.0.0.1:19091/api/clock \
+  -H 'content-type: application/json' -d '{"now": "2026-12-24T10:00:00+01:00"}'
+# {"now":"2026-12-24T09:00:00Z","seed":42}
+curl http://127.0.0.1:19091/api/clock
+```
+
+**Credentials.** These are synthetic. `GenerateToken` accepts any non-empty `Utente`,
+`Password` and `WsKey`, for example `LABTEST01` / `lab-password` / `lab-wskey`. An empty
+field gets code 1 for `Utente`, 4 for `Password` and 5 for `WsKey`. Tokens last one hour of
+Lab time, and they are bound to the `Utente` that requested them. Because tokens follow the
+Lab clock, generate the token *after* you move the clock.
+
+**Arrival date.** Like the live service (checked with `Test()` on 2026-12-23), the Lab accepts
+only today's or yesterday's arrival, using the Lab clock in Italian civil time. An older
+arrival is rejected for that record only. The call itself still answers
+`TestResult/esito=true`. In `result/Dettaglio/EsitoOperazioneServizio`, the record gets
+`esito=false`, `ErroreCod=12`, `ErroreDes=SCHEDINA_CAMPO_NON_CORRETTO` and
+`ErroreDettaglio=Data di Arrivo Errata`, and `SchedineValide` is `0`:
+
+```bash
+P=http://127.0.0.1:19090/alloggiati/service.asmx
+soap() { curl -s "$P" -H 'content-type: text/xml; charset=utf-8' \
+  -H "soapaction: \"AlloggiatiService/$1\"" --data-binary \
+  "<soap:Envelope xmlns:soap=\"http://schemas.xmlsoap.org/soap/envelope/\" xmlns:a=\"AlloggiatiService\"><soap:Body><a:$1>$2</a:$1></soap:Body></soap:Envelope>"; }
+rec() { printf '16%s03%-50s%-30s1%s412058091RM100000100100000100IDENT%-20s412058091' \
+  "$1" ROSSI MARIO 01/01/1990 AB12345; }   # 168-character record, arrival $1
+T=$(soap GenerateToken '<a:Utente>LABTEST01</a:Utente><a:Password>lab-password</a:Password><a:WsKey>lab-wskey</a:WsKey>' \
+  | sed -n 's:.*<ns1\:token>\([^<]*\)</ns1\:token>.*:\1:p')
+soap Test "<a:Utente>LABTEST01</a:Utente><a:token>$T</a:token><a:ElencoSchedine><a:string>$(rec 22/12/2026)</a:string></a:ElencoSchedine>"
+# with the clock at 24/12/2026: record esito=false, ErroreCod=12, "Data di Arrivo Errata"
+# 23/12/2026 and 24/12/2026 give SchedineValide=1
+```
+
 ## Verification
 
 For each change, run only the fast tests of the touched area (the test files of the modified

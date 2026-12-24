@@ -119,8 +119,10 @@ GUARDS: dict[str, Callable[[dict[str, str]], None]] = {
 _ID_PATTERNS = [
     (re.compile(r"\b(?:sk|rk|pk)_(?:test|live)_[A-Za-z0-9]+"), "<key>"),
     (re.compile(r"\bwhsec_[A-Za-z0-9]+"), "<secret>"),
-    (re.compile(r"\b(?:acct|cus|seti|pi|pm|ch|py|re|tr|txn|src|card|req|evt)_[A-Za-z0-9]{6,}"),
-     "<id>"),
+    (re.compile(r"\b(?:acct|cus|seti|pi|pm|ch|py|re|tr|txn|src|card|req|evt|in|il|ii|bps|bpc"
+                r"|price|prod)_[A-Za-z0-9]{6,}"), "<id>"),
+    # Hosted invoice, invoice PDF and Billing Portal URLs carry a bearer secret.
+    (re.compile(r"\b(?:test|live)_[A-Za-z0-9]{20,}"), "<secret>"),
     (re.compile(r"\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b", re.I),
      "<uuid>"),
     (re.compile(r"_secret_[A-Za-z0-9]+"), "_secret_<masked>"),
@@ -406,6 +408,7 @@ def lab_client() -> Iterator[Any]:
     # accepts only today's or yesterday's arrival).
     runtime.state.clock.set(datetime.now(UTC))
     with TestClient(create_provider_app(runtime)) as client:
+        client.lab_runtime = runtime  # Lab state the API would learn from webhooks (charges)
         yield client
 
 
@@ -515,6 +518,21 @@ def run_stripe(env: dict[str, str], run_id: str, lab: Target, live: Target) -> l
     )
     ids["lab"]["intent"] = lab_x.body.get("id", "")
     ids["live"]["intent"] = live_x.body.get("id", "")
+    ids["lab"]["charge"] = lab_x.body.get("latest_charge") or ""
+    ids["live"]["charge"] = live_x.body.get("latest_charge") or ""
+
+    def charge_transaction(t: Target, i: dict[str, str]) -> str:
+        """The charge's balance transaction id: the API reads it from the charge webhook.
+        Stripe sets it asynchronously after the capture; the Lab keeps it in its state."""
+        if t.name == "lab":
+            charge = t.client.lab_runtime.state.resources["stripe"]["charges"].get(i["charge"])
+            return (charge or {}).get("balance_transaction") or "txn_PLABVERIFYnone"
+        for _ in range(30):
+            found = call(t, "GET", f"/charges/{i['charge']}").body or {}
+            if found.get("balance_transaction"):
+                return found["balance_transaction"]
+            time.sleep(2)
+        return "txn_PLABVERIFYnone"
 
     both(
         "create_payment_intent", "PaymentIntent.create repeated with the same idempotency key",
@@ -532,6 +550,18 @@ def run_stripe(env: dict[str, str], run_id: str, lab: Target, live: Target) -> l
                           {"amount_to_capture": 8000}),
         consumed=("amount_received",),
         equal=("object", "status", "amount_received", "amount_capturable"),
+    )
+    lab_x, live_x = both(
+        "retrieve_balance_transaction", "BalanceTransaction.retrieve of the captured charge",
+        lambda t, i: call(t, "GET", f"/balance_transactions/{charge_transaction(t, i)}"),
+        consumed=("fee", "currency"),
+        equal=("object", "type", "status", "amount", "fee", "net", "currency", "fee_details",
+               "reporting_category", "balance_type", "description", "exchange_rate"),
+    )
+    both(
+        "retrieve_balance_transaction", "BalanceTransaction.retrieve of an unknown id (error)",
+        lambda t, i: call(t, "GET", "/balance_transactions/txn_PLABVERIFYmissing0000"),
+        error_fields=STRIPE_ERROR + ("error.param",),
     )
     both(
         "create_refund", "Refund.create partial on the captured intent",
@@ -582,11 +612,132 @@ def run_stripe(env: dict[str, str], run_id: str, lab: Target, live: Target) -> l
         lambda t, i: call(t, "POST", "/customers", {}, auth=False),
         error_fields=("error.type",),
     )
+    run_stripe_billing(call, both, ids, tag, live)
     results.append(Comparison(
         "stripe", "create_transfer", "Transfer.create", "not_verified",
         notes=["Stripe Connect is not configured on the test account (excluded by STA-51)"],
     ))
     return results
+
+
+INVOICE_CONSUMED = tuple(
+    f"data.0.{name}" for name in (
+        "id", "number", "status", "amount_due", "amount_paid", "currency", "created",
+        "period_start", "period_end", "invoice_pdf", "hosted_invoice_url",
+    )
+)
+#: Deterministic invoice fields compared value by value, for the newest two invoices.
+INVOICE_EQUAL = tuple(
+    f"data.{index}.{name}" for index in (0, 1) for name in (
+        "object", "status", "amount_due", "amount_paid", "amount_remaining", "currency",
+        "customer_name", "description", "metadata", "billing_reason", "collection_method",
+        "auto_advance", "attempt_count", "automatic_tax", "issuer", "payment_settings",
+        "livemode", "total", "subtotal", "starting_balance", "ending_balance",
+        "lines.data.0.amount", "lines.data.0.description", "lines.data.0.metadata",
+        "lines.data.0.quantity", "lines.data.0.pricing.type", "lines.data.0.parent.type",
+    )
+)
+PORTAL_RETURN_URL = "https://example.com/plab-verify"
+
+
+def run_stripe_billing(call: Callable[..., Exchange], both: Callable[..., Any],
+                       ids: dict[str, dict[str, str]], tag: str, live: Target) -> None:
+    """Invoice.list and billing_portal.Session.create (STA-66) on the run's synthetic customer.
+
+    Two invoices are issued for it: in Stripe with InvoiceItem.create + Invoice.create
+    (``auto_advance=false``, so Stripe never charges) + finalize, the second paid out of band
+    (no money moves); in the Lab with ``POST /stripe/lab/invoices``. The open one is voided at the
+    end. The Billing Portal step creates only a session, with a harmless ``return_url``."""
+    metadata = {"plab_verify": tag}
+
+    def issue(t: Target, i: dict[str, str], name: str, status: str) -> None:
+        line = f"{tag} {name}"
+        if t.name == "lab":
+            t.client.post("/stripe/lab/invoices", json={
+                "customer": i["customer"], "amount": 4900, "currency": "eur", "status": status,
+                "description": line, "line_description": f"{line} line", "metadata": metadata,
+            })
+            return
+        call(t, "POST", "/invoiceitems", {
+            "customer": i["customer"], "amount": 4900, "currency": "eur",
+            "description": f"{line} line", "metadata": metadata,
+        }, idempotency=f"{name}-item")
+        draft = call(t, "POST", "/invoices", {
+            "customer": i["customer"], "auto_advance": False, "description": line,
+            "pending_invoice_items_behavior": "include", "metadata": metadata,
+        }, idempotency=f"{name}-invoice").body or {}
+        i[name] = draft.get("id", "")
+        call(t, "POST", f"/invoices/{i[name]}/finalize", {"auto_advance": False})
+        if status == "paid":
+            call(t, "POST", f"/invoices/{i[name]}/pay", {"paid_out_of_band": True})
+
+    def invoices(t: Target, i: dict[str, str], **query: Any) -> Exchange:
+        return call(t, "GET", "/invoices", {"customer": i["customer"], **query})
+
+    both(
+        "list_invoices", "Invoice.list of a customer without invoices",
+        lambda t, i: invoices(t, i, limit=100),
+        equal=("object", "data", "has_more", "url"),
+    )
+
+    def issued_then_listed(t: Target, i: dict[str, str]) -> Exchange:
+        issue(t, i, "invoice-open", "open")
+        issue(t, i, "invoice-paid", "paid")
+        return invoices(t, i, limit=100)
+
+    both(
+        "list_invoices", "Invoice.list after two invoices (open, paid out of band)",
+        issued_then_listed,
+        consumed=INVOICE_CONSUMED,
+        equal=("object", "has_more", "url") + INVOICE_EQUAL,
+    )
+    lab_x, live_x = both(
+        "list_invoices", "Invoice.list limit=1 (first page)",
+        lambda t, i: invoices(t, i, limit=1),
+        consumed=INVOICE_CONSUMED, equal=("object", "has_more", "data.0.status"),
+    )
+    ids["lab"]["first_invoice"] = pick(lab_x.body, "data.0.id") or ""
+    ids["live"]["first_invoice"] = pick(live_x.body, "data.0.id") or ""
+    both(
+        "list_invoices", "Invoice.list starting_after the first page (auto_paging_iter)",
+        lambda t, i: invoices(t, i, limit=1, starting_after=i["first_invoice"]),
+        consumed=INVOICE_CONSUMED, equal=("object", "has_more", "data.0.status"),
+    )
+    both(
+        "list_invoices", "Invoice.list status=paid",
+        lambda t, i: invoices(t, i, status="paid"),
+        consumed=INVOICE_CONSUMED, equal=("object", "has_more", "data.0.status"),
+    )
+    both(
+        "list_invoices", "Invoice.list of an unknown customer (error)",
+        lambda t, i: call(t, "GET", "/invoices", {"customer": "cus_PLABVERIFYmissing0000"}),
+        error_fields=STRIPE_ERROR + ("error.param",),
+    )
+
+    portal = {"return_url": PORTAL_RETURN_URL}
+    both(
+        "create_billing_portal_session", "billing_portal.Session.create (session only)",
+        lambda t, i: call(t, "POST", "/billing_portal/sessions",
+                          {"customer": i["customer"], **portal}),
+        consumed=("url",),
+        equal=("object", "livemode", "return_url", "locale", "flow", "on_behalf_of",
+               "customer_account", "after_expiration"),
+    )
+    both(
+        "create_billing_portal_session", "billing_portal.Session.create without customer (error)",
+        lambda t, i: call(t, "POST", "/billing_portal/sessions", portal),
+        error_fields=STRIPE_ERROR + ("error.param", "error.message"),
+    )
+    both(
+        "create_billing_portal_session",
+        "billing_portal.Session.create for an unknown customer (error)",
+        lambda t, i: call(t, "POST", "/billing_portal/sessions",
+                          {"customer": "cus_PLABVERIFYmissing0000", **portal}),
+        error_fields=STRIPE_ERROR + ("error.param",),
+    )
+    # Cleanup in Stripe only: the open invoice is voided (it would never be charged anyway).
+    if ids["live"].get("invoice-open"):
+        call(live, "POST", f"/invoices/{ids['live']['invoice-open']}/void")
 
 
 # -- Channex ----------------------------------------------------------------------------------

@@ -1,12 +1,15 @@
+import html
+import json
 from collections.abc import Awaitable, Callable
 from typing import Any
 from urllib.parse import parse_qs
 
 from fastapi import APIRouter, Request
-from fastapi.responses import Response
+from fastapi.responses import HTMLResponse, JSONResponse, Response
 
 from provider_lab.provider_gateway.helpers import apply_fault, auth_error, record_json
 from provider_lab.provider_gateway.traffic import TrafficCapture
+from provider_lab.providers.stripe import billing
 from provider_lab.runtime import Runtime
 
 #: The Stripe API version the Lab answers as: the one stripe-python 14.4.0 (the SDK in the API's
@@ -76,8 +79,35 @@ def version_error(requested: str) -> dict[str, Any]:
     }
 
 
+def minimal_pdf(text: str) -> bytes:
+    """A one-page PDF with one line of text (the Lab's ``invoice_pdf``)."""
+    escaped = text.replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)")
+    stream = f"BT /F1 14 Tf 72 720 Td ({escaped}) Tj ET".encode("latin-1", "replace")
+    objects = [
+        b"<< /Type /Catalog /Pages 2 0 R >>",
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R "
+        b"/Resources << /Font << /F1 5 0 R >> >> >>",
+        b"<< /Length " + str(len(stream)).encode() + b" >>\nstream\n" + stream + b"\nendstream",
+        b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+    ]
+    out = b"%PDF-1.4\n"
+    offsets = []
+    for number, body in enumerate(objects, start=1):
+        offsets.append(len(out))
+        out += f"{number} 0 obj\n".encode() + body + b"\nendobj\n"
+    xref = len(out)
+    out += f"xref\n0 {len(objects) + 1}\n0000000000 65535 f \n".encode()
+    out += b"".join(f"{offset:010d} 00000 n \n".encode() for offset in offsets)
+    out += f"trailer\n<< /Size {len(objects) + 1} /Root 1 0 R >>\n".encode()
+    out += f"startxref\n{xref}\n%%EOF\n".encode()
+    return out
+
+
 def create_router(runtime: Runtime) -> APIRouter:
     router = APIRouter(prefix="/stripe/v1", tags=["Stripe"])
+    #: Lab-only pages and helpers, outside Stripe's API (``/stripe/lab/...``).
+    lab = APIRouter(prefix="/stripe/lab", tags=["Stripe"])
 
     async def form(request: Request) -> dict[str, Any]:
         parsed = parse_qs((await request.body()).decode("utf-8"), keep_blank_values=True)
@@ -252,6 +282,39 @@ def create_router(runtime: Runtime) -> APIRouter:
             build=build,
         )
 
+    def now() -> int:
+        return int(runtime.state.clock.now().timestamp())
+
+    def record_charge(intent_id: str, charge_id: str, amount: int, currency: str) -> None:
+        """The charge of a confirmed PaymentIntent (kept in state, not served)."""
+        runtime.state.resources["stripe"]["charges"][charge_id] = {
+            "id": charge_id,
+            "object": "charge",
+            "amount": amount,
+            "amount_captured": 0,
+            "balance_transaction": None,
+            "captured": False,
+            "currency": currency,
+            "payment_intent": intent_id,
+            "status": "succeeded",
+        }
+
+    def capture_charge(charge_id: str | None, amount: int) -> None:
+        """Capturing a charge creates its balance transaction, on the captured amount."""
+        stripe = runtime.state.resources["stripe"]
+        charge = stripe["charges"].get(charge_id or "")
+        if charge is None or charge["captured"]:
+            return
+        transaction_id = stripe_id("txn")
+        stripe["balance_transactions"][transaction_id] = billing.balance_transaction(
+            transaction_id,
+            amount=amount,
+            currency=charge["currency"],
+            source=charge["id"],
+            created=now(),
+        )
+        charge.update(captured=True, amount_captured=amount, balance_transaction=transaction_id)
+
     @router.post("/payment_intents")
     async def create_payment_intent(request: Request) -> Response:
         def build(resource_id: str, payload: dict[str, Any]) -> dict[str, Any]:
@@ -264,6 +327,12 @@ def create_router(runtime: Runtime) -> APIRouter:
                 status = "requires_payment_method" if method is None else "requires_confirmation"
             else:
                 status = "requires_capture" if manual else "succeeded"
+            charge_id = stripe_id("ch") if confirmed else None
+            currency = payload.get("currency", "eur")
+            if charge_id:
+                record_charge(resource_id, charge_id, amount, currency)
+                if status == "succeeded":
+                    capture_charge(charge_id, amount)
             return {
                 "id": resource_id,
                 "object": "payment_intent",
@@ -274,9 +343,9 @@ def create_router(runtime: Runtime) -> APIRouter:
                 "cancellation_reason": None,
                 "capture_method": payload.get("capture_method", "automatic_async"),
                 "client_secret": f"{resource_id}_secret_synthetic",
-                "currency": payload.get("currency", "eur"),
+                "currency": currency,
                 "customer": payload.get("customer"),
-                "latest_charge": stripe_id("ch") if confirmed else None,
+                "latest_charge": charge_id,
                 "livemode": False,
                 "metadata": nested(payload, "metadata"),
                 "payment_method": method,
@@ -339,6 +408,7 @@ def create_router(runtime: Runtime) -> APIRouter:
             intent["amount_received"] = amount
             intent["amount_capturable"] = 0
             intent["status"] = "succeeded"
+            capture_charge(intent.get("latest_charge"), amount)
             return None
 
         return await payment_intent_action(request, intent_id, "capture_payment_intent", capture)
@@ -466,4 +536,212 @@ def create_router(runtime: Runtime) -> APIRouter:
             validate=validate,
         )
 
-    return router
+    @router.get("/balance_transactions/{transaction_id}")
+    async def retrieve_balance_transaction(transaction_id: str, request: Request) -> Response:
+        """``BalanceTransaction.retrieve``: the fee Stripe kept on a captured card charge."""
+
+        async def action() -> tuple[Any, int, Any]:
+            async with runtime.state.lock:
+                found = runtime.state.resources["stripe"]["balance_transactions"].get(
+                    transaction_id
+                )
+                if found is None:
+                    message = f"No such balance transaction: '{transaction_id}'"
+                    return invalid_request("resource_missing", message, "id"), 404, None
+                return json.loads(json.dumps(found)), 200, None
+
+        return await execute(request, "retrieve_balance_transaction", action)
+
+    def missing_customer(customer_id: str) -> dict[str, Any]:
+        return invalid_request("resource_missing", f"No such customer: '{customer_id}'", "customer")
+
+    @router.get("/invoices")
+    async def list_invoices(request: Request) -> Response:
+        """``Invoice.list`` newest first, filtered by ``customer`` and ``status``, paged by id."""
+
+        async def action() -> tuple[Any, int, Any]:
+            query = dict(request.query_params)
+            customer_id = query.get("customer")
+            status = query.get("status")
+            try:
+                limit = min(max(int(query.get("limit", 10)), 1), 100)
+            except ValueError:
+                limit = 10
+            async with runtime.state.lock:
+                stripe = runtime.state.resources["stripe"]
+                if customer_id is not None and customer_id not in stripe["customers"]:
+                    return missing_customer(customer_id), 400, query
+                invoices = [
+                    item
+                    for item in reversed(stripe["invoices"].values())
+                    if (customer_id is None or item["customer"] == customer_id)
+                    and (status is None or item["status"] == status)
+                ]
+                body = billing.page(
+                    json.loads(json.dumps(invoices)),
+                    limit=limit,
+                    starting_after=query.get("starting_after"),
+                    ending_before=query.get("ending_before"),
+                    url="/v1/invoices",
+                )
+            return body, 200, query
+
+        return await execute(request, "list_invoices", action)
+
+    @router.post("/billing_portal/sessions")
+    async def create_billing_portal_session(request: Request) -> Response:
+        """``billing_portal.Session.create``: a hosted portal session on the default
+        configuration (created with the first session, like the Dashboard's default one)."""
+
+        async def action() -> tuple[Any, int, Any]:
+            payload = await form(request)
+            customer_id = payload.get("customer")
+            async with runtime.state.lock:
+                stripe = runtime.state.resources["stripe"]
+                if not customer_id:
+                    message = "Must provide customer or customer_account."
+                    return invalid_request("parameter_missing", message), 400, payload
+                if customer_id not in stripe["customers"]:
+                    return missing_customer(customer_id), 400, payload
+                configurations = stripe["billing_portal_configurations"]
+                configuration = payload.get("configuration")
+                if configuration is None:
+                    configuration = next(iter(configurations), None) or stripe_id("bpc")
+                    configurations.setdefault(
+                        configuration, {"id": configuration, "is_default": True}
+                    )
+                session_id = stripe_id("bps")
+                session = billing.portal_session(
+                    session_id,
+                    configuration=configuration,
+                    customer=customer_id,
+                    created=now(),
+                    locale=payload.get("locale"),
+                    on_behalf_of=payload.get("on_behalf_of"),
+                    return_url=payload.get("return_url"),
+                    url=f"{lab_base(request)}/billing_portal/{session_id}",
+                )
+                stripe["billing_portal_sessions"][session_id] = session
+            return session, 200, payload
+
+        return await execute(request, "create_billing_portal_session", action)
+
+    def lab_base(request: Request) -> str:
+        return str(request.base_url).rstrip("/") + "/stripe/lab"
+
+    @lab.get("/billing_portal/{session_id}", response_class=HTMLResponse)
+    async def billing_portal_page(session_id: str) -> Response:
+        """The hosted portal stand-in: who the session is for and the way back."""
+        session = runtime.state.resources["stripe"]["billing_portal_sessions"].get(session_id)
+        if session is None:
+            return HTMLResponse("<h1>Session not found</h1>", status_code=404)
+        back = session.get("return_url")
+        link = f'<p><a href="{html.escape(back)}">Return</a></p>' if back else ""
+        return HTMLResponse(
+            "<!doctype html><title>Provider Lab · Stripe Billing Portal</title>"
+            f"<h1>Billing Portal (Provider Lab)</h1><p>Customer {html.escape(session['customer'])}"
+            f"</p>{link}"
+        )
+
+    @lab.post("/invoices", status_code=201)
+    async def seed_invoice(request: Request) -> Response:
+        """Lab stand-in for Stripe Billing issuing an invoice (the API only lists them).
+
+        JSON body: ``customer`` (required, a Lab customer), ``amount`` (cents, required),
+        ``currency`` (``eur``), ``status`` (``draft``, ``open``, ``paid`` out of band, ``void``;
+        default ``open``), ``description``, ``line_description``, ``metadata``. Answers the
+        invoice as ``Invoice.list`` will show it: the same as ``InvoiceItem.create`` +
+        ``Invoice.create(auto_advance=false)`` + finalize (+ pay out of band, or void) in Stripe.
+        """
+        try:
+            payload = json.loads(await request.body() or b"{}")
+        except ValueError:
+            payload = None
+        if not isinstance(payload, dict):
+            return JSONResponse({"error": "JSON object expected"}, status_code=422)
+        status = payload.get("status", "open")
+        amount = payload.get("amount")
+        problems = []
+        if status not in billing.INVOICE_STATUSES:
+            problems.append(f"status must be one of {', '.join(billing.INVOICE_STATUSES)}")
+        if not isinstance(amount, int) or isinstance(amount, bool) or amount < 0:
+            problems.append("amount must be a non-negative integer (cents)")
+        if problems:
+            return JSONResponse({"error": "; ".join(problems)}, status_code=422)
+        async with runtime.state.lock:
+            stripe = runtime.state.resources["stripe"]
+            customer = stripe["customers"].get(payload.get("customer"))
+            if customer is None:
+                return JSONResponse({"error": "customer not found in the Lab"}, status_code=404)
+            created = now()
+            invoice_id = stripe_id("in")
+            metadata = {str(k): str(v) for k, v in (payload.get("metadata") or {}).items()}
+            line = billing.invoice_line(
+                stripe_id("il"),
+                invoice_id=invoice_id,
+                invoice_item_id=stripe_id("ii"),
+                price_id=stripe_id("price"),
+                product_id=stripe_id("prod"),
+                amount=amount,
+                currency=str(payload.get("currency", "eur")).lower(),
+                description=payload.get("line_description"),
+                metadata=metadata,
+                created=created,
+            )
+            number = None
+            if status != "draft":
+                issued = sum(
+                    1
+                    for item in stripe["invoices"].values()
+                    if item["customer"] == customer["id"] and item["number"]
+                )
+                prefix = billing.invoice_number_prefix(customer["id"])
+                number = f"{prefix}-{issued + 1:04d}"
+            base = lab_base(request)
+            created_invoice = billing.invoice(
+                invoice_id,
+                customer=customer,
+                status=status,
+                number=number,
+                line=line,
+                description=payload.get("description"),
+                metadata=metadata,
+                created=created,
+                finalized_at=None if status == "draft" else created,
+                status_at=created if status in {"paid", "void"} else None,
+                hosted_invoice_url=None if status == "draft" else f"{base}/invoices/{invoice_id}",
+                invoice_pdf=None if status == "draft" else f"{base}/invoices/{invoice_id}/pdf",
+            )
+            stripe["invoices"][invoice_id] = created_invoice
+        return JSONResponse(created_invoice, status_code=201)
+
+    def finalized_invoice(invoice_id: str) -> dict[str, Any] | None:
+        found = runtime.state.resources["stripe"]["invoices"].get(invoice_id)
+        return found if found and found["status"] != "draft" else None
+
+    @lab.get("/invoices/{invoice_id}", response_class=HTMLResponse)
+    async def hosted_invoice(invoice_id: str) -> Response:
+        """The ``hosted_invoice_url`` page."""
+        found = finalized_invoice(invoice_id)
+        if found is None:
+            return HTMLResponse("<h1>Invoice not found</h1>", status_code=404)
+        amount = money(found["amount_due"], found["currency"])
+        return HTMLResponse(
+            "<!doctype html><title>Provider Lab · Stripe invoice</title>"
+            f"<h1>Invoice {html.escape(found['number'])}</h1>"
+            f"<p>{html.escape(amount)} · {html.escape(found['status'])}</p>"
+        )
+
+    @lab.get("/invoices/{invoice_id}/pdf")
+    async def invoice_pdf(invoice_id: str) -> Response:
+        """The ``invoice_pdf`` document."""
+        found = finalized_invoice(invoice_id)
+        if found is None:
+            return JSONResponse({"error": "invoice not found"}, status_code=404)
+        text = f"Provider Lab invoice {found['number']} - {found['amount_due']} {found['currency']}"
+        return Response(minimal_pdf(text), media_type="application/pdf")
+
+    combined = APIRouter()
+    combined.include_router(router)
+    combined.include_router(lab)
+    return combined

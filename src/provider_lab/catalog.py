@@ -136,6 +136,9 @@ PROVIDERS = {
             "cancel_payment_intent",
             "create_transfer",
             "create_refund",
+            "retrieve_balance_transaction",
+            "list_invoices",
+            "create_billing_portal_session",
         ],
     },
     "alloggiatiweb": {

@@ -177,6 +177,69 @@
         ],
         "title": "ValidationError",
         "type": "object"
+      },
+      "WebhookEndpointUpdate": {
+        "properties": {
+          "enabled_events": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Event types, \"*\" or \"charge.*\"; omitted: unchanged",
+            "title": "Enabled Events"
+          },
+          "retry_schedule_seconds": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "number"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Seconds before each retry; omitted: unchanged",
+            "title": "Retry Schedule Seconds"
+          },
+          "secret": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Signing secret shared with the API (synthetic locally); omitted: unchanged",
+            "title": "Secret"
+          },
+          "url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Where to post the events; null stops the deliveries",
+            "title": "Url"
+          }
+        },
+        "required": [
+          "url"
+        ],
+        "title": "WebhookEndpointUpdate",
+        "type": "object"
       }
     }
   },
@@ -772,6 +835,228 @@
         "summary": "Providers",
         "tags": [
           "Providers"
+        ]
+      }
+    },
+    "/api/providers/stripe/webhooks/deliveries": {
+      "get": {
+        "operationId": "deliveries_api_providers_stripe_webhooks_deliveries_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "type",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Type"
+            }
+          },
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "additionalProperties": true,
+                    "type": "object"
+                  },
+                  "title": "Response Deliveries Api Providers Stripe Webhooks Deliveries Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Deliveries",
+        "tags": [
+          "Stripe webhooks"
+        ]
+      }
+    },
+    "/api/providers/stripe/webhooks/deliveries/{event_id}": {
+      "get": {
+        "operationId": "delivery_api_providers_stripe_webhooks_deliveries__event_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "event_id",
+            "required": true,
+            "schema": {
+              "title": "Event Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Delivery Api Providers Stripe Webhooks Deliveries  Event Id  Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delivery",
+        "tags": [
+          "Stripe webhooks"
+        ]
+      }
+    },
+    "/api/providers/stripe/webhooks/deliveries/{event_id}/resend": {
+      "post": {
+        "operationId": "resend_api_providers_stripe_webhooks_deliveries__event_id__resend_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "event_id",
+            "required": true,
+            "schema": {
+              "title": "Event Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Resend Api Providers Stripe Webhooks Deliveries  Event Id  Resend Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Resend",
+        "tags": [
+          "Stripe webhooks"
+        ]
+      }
+    },
+    "/api/providers/stripe/webhooks/endpoint": {
+      "get": {
+        "operationId": "get_endpoint_api_providers_stripe_webhooks_endpoint_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Get Endpoint Api Providers Stripe Webhooks Endpoint Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Endpoint",
+        "tags": [
+          "Stripe webhooks"
+        ]
+      },
+      "put": {
+        "operationId": "put_endpoint_api_providers_stripe_webhooks_endpoint_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WebhookEndpointUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Put Endpoint Api Providers Stripe Webhooks Endpoint Put",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Put Endpoint",
+        "tags": [
+          "Stripe webhooks"
         ]
       }
     },

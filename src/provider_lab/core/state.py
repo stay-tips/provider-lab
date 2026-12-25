@@ -2,6 +2,7 @@ import asyncio
 import copy
 import random
 from collections import defaultdict
+from collections.abc import Callable
 from typing import Any
 
 from provider_lab.core.clock import DeterministicClock
@@ -24,6 +25,9 @@ class InMemoryStateStore:
         self.faults: dict[str, FaultRule] = {}
         self.traffic: list[TrafficEntry] = []
         self.callbacks: dict[str, CallbackRecord] = {}
+        #: Called with the provider name (``None`` for a whole reset) after a reset, for state
+        #: kept outside this store (the Stripe webhook queue).
+        self.reset_listeners: list[Callable[[str | None], None]] = []
         self.reset_unlocked()
 
     def next_id(self, namespace: str) -> str:
@@ -40,6 +44,8 @@ class InMemoryStateStore:
         self.faults.clear()
         self.traffic.clear()
         self.callbacks.clear()
+        for listener in self.reset_listeners:
+            listener(None)
 
     async def reset(self) -> None:
         async with self.lock:
@@ -61,6 +67,8 @@ class InMemoryStateStore:
                 for key, callback in self.callbacks.items()
                 if callback.provider != provider
             }
+            for listener in self.reset_listeners:
+                listener(provider)
 
     @staticmethod
     def _default_apify_dataset() -> dict[str, list[dict[str, Any]]]:
@@ -175,9 +183,10 @@ class InMemoryStateStore:
                 "payment_intents": {},
                 "transfers": {},
                 "refunds": {},
-                # Charges are not served (no Charge.retrieve): they hold the id of the balance
-                # transaction, readable through GET /api/providers/stripe/state (management app).
+                # Charges are not served (no Charge.retrieve): the API learns them, and the id of
+                # their balance transaction, from the webhook events (STA-70).
                 "charges": {},
+                "payment_methods": {},
                 "balance_transactions": {},
                 "invoices": {},
                 "billing_portal_configurations": {},

@@ -1,5 +1,7 @@
+import copy
 import html
 import json
+import uuid
 from collections.abc import Awaitable, Callable
 from typing import Any
 from urllib.parse import parse_qs
@@ -9,7 +11,7 @@ from fastapi.responses import HTMLResponse, JSONResponse, Response
 
 from provider_lab.provider_gateway.helpers import apply_fault, auth_error, record_json
 from provider_lab.provider_gateway.traffic import TrafficCapture
-from provider_lab.providers.stripe import billing
+from provider_lab.providers.stripe import billing, objects, webhooks
 from provider_lab.runtime import Runtime
 
 #: The Stripe API version the Lab answers as: the one stripe-python 14.4.0 (the SDK in the API's
@@ -18,6 +20,16 @@ STRIPE_API_VERSION = "2026-02-25.clover"
 
 
 CAPTURABLE = {"requires_capture"}
+#: The fields of a card decline's 402 error before ``payment_intent`` (Stripe's order).
+DECLINE_FIELDS = (
+    "advice_code",
+    "charge",
+    "code",
+    "decline_code",
+    "doc_url",
+    "message",
+    "network_decline_code",
+)
 CANCELABLE = {
     "requires_payment_method",
     "requires_capture",
@@ -169,10 +181,45 @@ def create_router(runtime: Runtime) -> APIRouter:
             attempt_number=attempt,
         )
         response.headers["Stripe-Version"] = STRIPE_API_VERSION
+        response.headers["Request-Id"] = request_id(request)
         return response
 
     def stripe_id(prefix: str) -> str:
         return runtime.state.next_id(prefix).replace("-", "_", 1)
+
+    def request_id(request: Request) -> str:
+        """The ``req_`` id of this request: ``Request-Id`` header and ``event.request.id``."""
+        if not hasattr(request.state, "stripe_request_id"):
+            request.state.stripe_request_id = stripe_id("req")
+        return request.state.stripe_request_id
+
+    def idempotency_key(request: Request) -> str:
+        """The request's key; Stripe makes one up for a POST sent without (``event.request``)."""
+        if not hasattr(request.state, "stripe_idempotency_key"):
+            request.state.stripe_idempotency_key = request.headers.get(
+                "idempotency-key"
+            ) or str(uuid.uuid4())
+        return request.state.stripe_idempotency_key
+
+    def emit(
+        request: Request | None,
+        event_type: str,
+        data_object: dict[str, Any],
+        previous_attributes: dict[str, Any] | None = None,
+    ) -> None:
+        """Record a webhook event and queue its delivery. ``request`` is ``None`` for the
+        updates Stripe makes on its own moments later (``charge.updated``, ``refund.updated``)."""
+        runtime.stripe_webhooks.publish(
+            webhooks.event(
+                event_type,
+                data_object,
+                created=now(),
+                api_version=STRIPE_API_VERSION,
+                request_id=request_id(request) if request else None,
+                idempotency_key=idempotency_key(request) if request else None,
+                previous_attributes=previous_attributes,
+            )
+        )
 
     def unexpected_state(message: str) -> dict[str, Any]:
         return {
@@ -203,7 +250,15 @@ def create_router(runtime: Runtime) -> APIRouter:
         prefix: str,
         build: Callable[[str, dict[str, Any]], dict[str, Any]],
         validate: Callable[[dict[str, Any]], tuple[dict[str, Any], int] | None] | None = None,
+        respond: Callable[[dict[str, Any]], tuple[dict[str, Any], int]] | None = None,
+        after: Callable[[dict[str, Any]], None] | None = None,
     ) -> Response:
+        """``respond`` turns the stored object into the answer (a declined card is a 402, also
+        on an idempotent replay); ``after`` runs once the answer is taken (later updates)."""
+
+        def answer(stored: dict[str, Any]) -> tuple[dict[str, Any], int]:
+            return respond(stored) if respond else (stored, 200)
+
         async def action() -> tuple[Any, int, Any]:
             payload = await form(request)
             idempotency_key = request.headers.get("idempotency-key")
@@ -212,7 +267,7 @@ def create_router(runtime: Runtime) -> APIRouter:
                 cache_key = f"{operation}:{idempotency_key}" if idempotency_key else None
                 if cache_key and cache_key in resources["idempotency"]:
                     existing_id = resources["idempotency"][cache_key]
-                    return resources[resource][existing_id], 200, payload
+                    return *answer(copy.deepcopy(resources[resource][existing_id])), payload
                 refused = validate(payload) if validate else None
                 if refused is not None:
                     return refused[0], refused[1], payload
@@ -221,17 +276,38 @@ def create_router(runtime: Runtime) -> APIRouter:
                 resources[resource][resource_id] = created
                 if cache_key:
                     resources["idempotency"][cache_key] = resource_id
-            return created, 200, payload
+                body, status = answer(copy.deepcopy(created))
+                if after:
+                    after(created)
+            return body, status, payload
 
         return await execute(request, operation, action)
 
-    def payment_method(value: Any) -> str | None:
+    def payment_method(value: Any, created: int, customer: str | None = None) -> str | None:
         """A test token such as ``pm_card_visa`` becomes a new PaymentMethod, like in Stripe."""
         if not value:
             return None
         if str(value).startswith("pm_card_"):
-            return stripe_id("pm")
+            method_id = stripe_id("pm")
+            runtime.state.resources["stripe"]["payment_methods"][method_id] = {
+                "token": str(value),
+                "object": objects.payment_method(
+                    method_id, token=str(value), created=created, customer=customer
+                ),
+            }
+            return method_id
         return str(value)
+
+    def method_token(method_id: str) -> str:
+        """The test token a Lab PaymentMethod was made from (``pm_card_visa`` otherwise)."""
+        found = runtime.state.resources["stripe"]["payment_methods"].get(method_id)
+        return found["token"] if found else "pm_card_visa"
+
+    def method_object(method_id: str, created: int) -> dict[str, Any]:
+        found = runtime.state.resources["stripe"]["payment_methods"].get(method_id)
+        if found:
+            return copy.deepcopy(found["object"])
+        return objects.payment_method(method_id, token="pm_card_visa", created=created)
 
     @router.post("/customers")
     async def create_customer(request: Request) -> Response:
@@ -255,7 +331,7 @@ def create_router(runtime: Runtime) -> APIRouter:
     @router.post("/setup_intents")
     async def create_setup_intent(request: Request) -> Response:
         def build(resource_id: str, payload: dict[str, Any]) -> dict[str, Any]:
-            method = payment_method(payload.get("payment_method"))
+            method = payment_method(payload.get("payment_method"), now(), payload.get("customer"))
             if method is None:
                 status = "requires_payment_method"
             else:
@@ -285,73 +361,139 @@ def create_router(runtime: Runtime) -> APIRouter:
     def now() -> int:
         return int(runtime.state.clock.now().timestamp())
 
-    def record_charge(intent_id: str, charge_id: str, amount: int, currency: str) -> None:
-        """The charge of a confirmed PaymentIntent (kept in state, not served)."""
-        runtime.state.resources["stripe"]["charges"][charge_id] = {
-            "id": charge_id,
-            "object": "charge",
-            "amount": amount,
-            "amount_captured": 0,
-            "balance_transaction": None,
-            "captured": False,
-            "currency": currency,
-            "payment_intent": intent_id,
-            "status": "succeeded",
-        }
+    def charges() -> dict[str, dict[str, Any]]:
+        return runtime.state.resources["stripe"]["charges"]
 
-    def capture_charge(charge_id: str | None, amount: int) -> None:
-        """Capturing a charge creates its balance transaction, on the captured amount."""
-        stripe = runtime.state.resources["stripe"]
-        charge = stripe["charges"].get(charge_id or "")
-        if charge is None or charge["captured"]:
-            return
+    def receipt_url(request: Request, charge_id: str, version: int) -> str:
+        return f"{lab_base(request)}/receipts/{charge_id}/{version}"
+
+    def new_receipt(request: Request, charge: dict[str, Any]) -> str | None:
+        """Stripe issues a new ``receipt_url`` at every change of a paid charge; answers the old
+        one (``previous_attributes``)."""
+        old = charge["receipt_url"]
+        version = int(old.rsplit("/", 1)[1]) + 1 if old else 1
+        charge["receipt_url"] = receipt_url(request, charge["id"], version)
+        return old
+
+    def capture_charge(request: Request, charge: dict[str, Any], amount: int) -> dict[str, Any]:
+        """Capturing a charge creates its balance transaction, on the captured amount; answers
+        the previous values of what changed."""
+        previous = {
+            "amount_captured": charge["amount_captured"],
+            "balance_transaction": charge["balance_transaction"],
+            "captured": charge["captured"],
+        }
         transaction_id = stripe_id("txn")
-        stripe["balance_transactions"][transaction_id] = billing.balance_transaction(
-            transaction_id,
-            amount=amount,
-            currency=charge["currency"],
-            source=charge["id"],
-            created=now(),
+        runtime.state.resources["stripe"]["balance_transactions"][transaction_id] = (
+            billing.balance_transaction(
+                transaction_id,
+                amount=amount,
+                currency=charge["currency"],
+                source=charge["id"],
+                created=now(),
+            )
         )
         charge.update(captured=True, amount_captured=amount, balance_transaction=transaction_id)
+        previous["receipt_url"] = new_receipt(request, charge)
+        return previous
 
     @router.post("/payment_intents")
     async def create_payment_intent(request: Request) -> Response:
         def build(resource_id: str, payload: dict[str, Any]) -> dict[str, Any]:
-            """Off-session ``confirm=true`` with a card: authorised at once (test cards)."""
-            amount = int(payload.get("amount", 0))
-            method = payment_method(payload.get("payment_method"))
-            manual = payload.get("capture_method") == "manual"
-            confirmed = method is not None and truthy(payload.get("confirm"))
-            if not confirmed:
-                status = "requires_payment_method" if method is None else "requires_confirmation"
-            else:
-                status = "requires_capture" if manual else "succeeded"
-            charge_id = stripe_id("ch") if confirmed else None
-            currency = payload.get("currency", "eur")
-            if charge_id:
-                record_charge(resource_id, charge_id, amount, currency)
-                if status == "succeeded":
-                    capture_charge(charge_id, amount)
-            return {
-                "id": resource_id,
-                "object": "payment_intent",
-                "amount": amount,
-                "amount_capturable": amount if status == "requires_capture" else 0,
-                "amount_received": amount if status == "succeeded" else 0,
-                "canceled_at": None,
-                "cancellation_reason": None,
-                "capture_method": payload.get("capture_method", "automatic_async"),
-                "client_secret": f"{resource_id}_secret_synthetic",
-                "currency": currency,
-                "customer": payload.get("customer"),
-                "latest_charge": charge_id,
-                "livemode": False,
-                "metadata": nested(payload, "metadata"),
-                "payment_method": method,
-                "payment_method_types": listed(payload, "payment_method_types") or ["card"],
-                "status": status,
-            }
+            """Off-session ``confirm=true`` with a card: authorised at once (test cards), or
+            declined for ``pm_card_chargeDeclined``.
+
+            Events, as test mode sends them: ``payment_intent.created``, then for a manual
+            capture ``charge.succeeded`` (uncaptured) and ``payment_intent.amount_capturable_
+            updated``; for ``automatic_async`` (the default) ``charge.succeeded`` (captured, no
+            balance transaction yet), ``payment_intent.succeeded`` and ``charge.updated`` with
+            the ``balance_transaction``; for ``automatic`` ``charge.succeeded`` already with the
+            balance transaction and ``payment_intent.succeeded`` (no ``charge.updated``); for a
+            decline ``charge.failed`` and ``payment_intent.payment_failed``.
+            """
+            created = now()
+            customer = payload.get("customer")
+            token = str(payload.get("payment_method") or "")
+            method = payment_method(payload.get("payment_method"), created, customer)
+            intent = objects.payment_intent(
+                resource_id,
+                amount=int(payload.get("amount", 0)),
+                currency=payload.get("currency", "eur"),
+                capture_method=payload.get("capture_method", "automatic_async"),
+                created=created,
+                customer=customer,
+                metadata=nested(payload, "metadata"),
+                payment_method_types=listed(payload, "payment_method_types") or ["card"],
+                description=payload.get("description"),
+            )
+            emit(request, "payment_intent.created", intent)
+            if method is None:
+                return intent
+            intent["payment_method"] = method
+            if not truthy(payload.get("confirm")):
+                intent["status"] = "requires_confirmation"
+                return intent
+            if not token.startswith("pm_card_"):
+                token = method_token(method)
+            charge_id = stripe_id("ch")
+            charge = objects.charge(
+                charge_id,
+                intent=intent,
+                payment_method_id=method,
+                token=token,
+                created=created,
+                receipt_url=receipt_url(request, charge_id, 1),
+            )
+            charges()[charge_id] = charge
+            intent["latest_charge"] = charge_id
+            if charge["status"] == "failed":
+                intent["payment_method"] = None
+                intent["last_payment_error"] = objects.decline_error(
+                    charge_id, method_object(method, created)
+                )
+                emit(request, "charge.failed", charge)
+                emit(request, "payment_intent.payment_failed", intent)
+                return intent
+            if intent["capture_method"] == "manual":
+                intent["status"] = "requires_capture"
+                intent["amount_capturable"] = intent["amount"]
+                emit(request, "charge.succeeded", charge)
+                emit(request, "payment_intent.amount_capturable_updated", intent)
+                return intent
+            intent["status"] = "succeeded"
+            intent["amount_received"] = intent["amount"]
+            if intent["capture_method"] == "automatic":
+                capture_charge(request, charge, intent["amount"])
+                emit(request, "charge.succeeded", charge)
+                emit(request, "payment_intent.succeeded", intent)
+                return intent
+            # automatic_async (Stripe's default): the balance transaction comes moments later.
+            charge.update(captured=True, amount_captured=intent["amount"])
+            emit(request, "charge.succeeded", charge)
+            emit(request, "payment_intent.succeeded", intent)
+            previous = capture_charge(request, charge, intent["amount"])
+            emit(
+                None,
+                "charge.updated",
+                charge,
+                {
+                    "balance_transaction": previous["balance_transaction"],
+                    "receipt_url": previous["receipt_url"],
+                },
+            )
+            return intent
+
+        def respond(intent: dict[str, Any]) -> tuple[dict[str, Any], int]:
+            """A declined card: HTTP 402 ``card_error`` carrying the intent (``CardError``)."""
+            error = intent.get("last_payment_error")
+            if not error:
+                return intent, 200
+            body = {key: error[key] for key in DECLINE_FIELDS}
+            body["payment_intent"] = intent
+            body["payment_method"] = error["payment_method"]
+            body["request_log_url"] = f"{lab_base(request)}/logs/{request_id(request)}"
+            body["type"] = error["type"]
+            return {"error": body}, 402
 
         return await create_idempotent(
             request,
@@ -359,6 +501,7 @@ def create_router(runtime: Runtime) -> APIRouter:
             resource="payment_intents",
             prefix="pi",
             build=build,
+            respond=respond,
         )
 
     async def payment_intent_action(
@@ -386,7 +529,7 @@ def create_router(runtime: Runtime) -> APIRouter:
                     )
                 if mutate and (refused := mutate(intent, payload)) is not None:
                     return refused, 400, payload
-                result = dict(intent)
+                result = copy.deepcopy(intent)
             return result, 200, payload
 
         return await execute(request, operation, action)
@@ -398,6 +541,8 @@ def create_router(runtime: Runtime) -> APIRouter:
     @router.post("/payment_intents/{intent_id}/capture")
     async def capture_payment_intent(intent_id: str, request: Request) -> Response:
         def capture(intent: dict[str, Any], payload: dict[str, Any]) -> dict[str, Any] | None:
+            """Events: ``charge.captured`` (with the ``balance_transaction``; test mode sends no
+            ``charge.updated`` here), then ``payment_intent.succeeded``."""
             if intent["status"] not in CAPTURABLE:
                 return unexpected_state(
                     "This PaymentIntent could not be captured because it has a status of "
@@ -408,7 +553,11 @@ def create_router(runtime: Runtime) -> APIRouter:
             intent["amount_received"] = amount
             intent["amount_capturable"] = 0
             intent["status"] = "succeeded"
-            capture_charge(intent.get("latest_charge"), amount)
+            charge = charges().get(intent.get("latest_charge") or "")
+            if charge is not None and not charge["captured"]:
+                previous = capture_charge(request, charge, amount)
+                emit(request, "charge.captured", charge, previous)
+            emit(request, "payment_intent.succeeded", intent)
             return None
 
         return await payment_intent_action(request, intent_id, "capture_payment_intent", capture)
@@ -426,6 +575,7 @@ def create_router(runtime: Runtime) -> APIRouter:
             intent["canceled_at"] = int(runtime.state.clock.now().timestamp())
             intent["cancellation_reason"] = payload.get("cancellation_reason")
             intent["amount_capturable"] = 0
+            emit(request, "payment_intent.canceled", intent)
             return None
 
         return await payment_intent_action(request, intent_id, "cancel_payment_intent", cancel)
@@ -464,10 +614,19 @@ def create_router(runtime: Runtime) -> APIRouter:
 
     @router.post("/refunds")
     async def create_refund(request: Request) -> Response:
-        """``Refund.create`` on a PaymentIntent: full or partial, never above what was received."""
+        """``Refund.create`` on a PaymentIntent: full or partial, never above what was received.
+
+        Events: ``refund.created`` and ``charge.refunded``, then (Stripe's own update, moments
+        later, when the acquirer reference arrives) ``refund.updated`` and
+        ``charge.refund.updated``.
+        """
+
+        def charge_of(intent: dict[str, Any]) -> dict[str, Any] | None:
+            return charges().get(intent.get("latest_charge") or "")
 
         def unrefunded(intent: dict[str, Any]) -> int:
-            return intent.get("amount_received", 0) - intent.get("amount_refunded", 0)
+            charge = charge_of(intent)
+            return charge["amount_captured"] - charge["amount_refunded"] if charge else 0
 
         def validate(payload: dict[str, Any]) -> tuple[dict[str, Any], int] | None:
             intent_id = payload.get("payment_intent")
@@ -512,20 +671,51 @@ def create_router(runtime: Runtime) -> APIRouter:
 
         def build(resource_id: str, payload: dict[str, Any]) -> dict[str, Any]:
             intent = runtime.state.resources["stripe"]["payment_intents"][payload["payment_intent"]]
+            charge = charge_of(intent)
             amount = int(payload.get("amount") or unrefunded(intent))
-            intent["amount_refunded"] = intent.get("amount_refunded", 0) + amount
-            return {
-                "id": resource_id,
-                "object": "refund",
-                "amount": amount,
-                "charge": intent.get("latest_charge"),
-                "currency": intent.get("currency", "eur"),
-                "payment_intent": intent["id"],
-                "payment_method": intent.get("payment_method"),
-                "reason": payload.get("reason"),
-                "metadata": nested(payload, "metadata"),
-                "status": "succeeded",
+            created = now()
+            transaction_id = stripe_id("txn")
+            runtime.state.resources["stripe"]["balance_transactions"][transaction_id] = (
+                billing.refund_balance_transaction(
+                    transaction_id,
+                    amount=amount,
+                    currency=charge["currency"],
+                    source=resource_id,
+                    created=created,
+                )
+            )
+            refund = objects.refund(
+                resource_id,
+                amount=amount,
+                charge_record=charge,
+                balance_transaction=transaction_id,
+                created=created,
+                metadata=nested(payload, "metadata"),
+                reason=payload.get("reason"),
+            )
+            emit(request, "refund.created", refund, {})
+            previous: dict[str, Any] = {"amount_refunded": charge["amount_refunded"]}
+            charge["amount_refunded"] += amount
+            if charge["amount_refunded"] >= charge["amount_captured"]:
+                previous["refunded"] = charge["refunded"]
+                charge["refunded"] = True
+            previous["receipt_url"] = new_receipt(request, charge)
+            emit(request, "charge.refunded", charge, previous)
+            return refund
+
+        def settle(refund: dict[str, Any]) -> None:
+            """The acquirer reference arrives: ``refund.updated`` and ``charge.refund.updated``."""
+            card = refund["destination_details"]["card"]
+            previous = {"destination_details": {"card": {"reference": None, "reference_status":
+                                                         card["reference_status"]}}}
+            refund["destination_details"]["card"] = {
+                "reference": objects.refund_reference(refund["id"]),
+                "reference_status": "available",
+                "reference_type": card["reference_type"],
+                "type": card["type"],
             }
+            emit(None, "refund.updated", refund, previous)
+            emit(None, "charge.refund.updated", refund, previous)
 
         return await create_idempotent(
             request,
@@ -534,6 +724,7 @@ def create_router(runtime: Runtime) -> APIRouter:
             prefix="re",
             build=build,
             validate=validate,
+            after=settle,
         )
 
     @router.get("/balance_transactions/{transaction_id}")
@@ -641,6 +832,20 @@ def create_router(runtime: Runtime) -> APIRouter:
             "<!doctype html><title>Provider Lab · Stripe Billing Portal</title>"
             f"<h1>Billing Portal (Provider Lab)</h1><p>Customer {html.escape(session['customer'])}"
             f"</p>{link}"
+        )
+
+    @lab.get("/receipts/{charge_id}/{version}", response_class=HTMLResponse)
+    async def receipt_page(charge_id: str, version: int) -> Response:
+        """The charge's ``receipt_url`` (Stripe issues a new one at every change)."""
+        charge = runtime.state.resources["stripe"]["charges"].get(charge_id)
+        if charge is None or not charge["receipt_url"]:
+            return HTMLResponse("<h1>Receipt not found</h1>", status_code=404)
+        amount = money(charge["amount_captured"] or charge["amount"], charge["currency"])
+        refunded = charge["amount_refunded"]
+        line = f" · refunded {money(refunded, charge['currency'])}" if refunded else ""
+        return HTMLResponse(
+            "<!doctype html><title>Provider Lab · Stripe receipt</title>"
+            f"<h1>Receipt (Provider Lab)</h1><p>{html.escape(amount)}{html.escape(line)}</p>"
         )
 
     @lab.post("/invoices", status_code=201)

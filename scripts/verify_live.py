@@ -454,6 +454,7 @@ def run_stripe(env: dict[str, str], run_id: str, lab: Target, live: Target) -> l
     results: list[Comparison] = []
     ids: dict[str, dict[str, str]] = {"lab": {}, "live": {}}
     tag = f"{PREFIX}{run_id}"
+    run_started = int(time.time()) - 5
 
     def call(
         target: Target, method: str, path: str, data: dict[str, Any] | None = None,
@@ -563,14 +564,24 @@ def run_stripe(env: dict[str, str], run_id: str, lab: Target, live: Target) -> l
         lambda t, i: call(t, "GET", "/balance_transactions/txn_PLABVERIFYmissing0000"),
         error_fields=STRIPE_ERROR + ("error.param",),
     )
-    both(
+    lab_x, live_x = both(
         "create_refund", "Refund.create partial on the captured intent",
         lambda t, i: call(t, "POST", "/refunds", {
             "payment_intent": i["intent"], "amount": 3000,
             "metadata": {"reason": "lost_nights", "plab_verify": tag},
         }, idempotency="refund-1"),
         consumed=("id", "status", "amount"),
-        equal=("object", "status", "amount", "currency", "metadata"),
+        equal=("object", "status", "amount", "currency", "metadata", "reason",
+               "destination_details"),
+    )
+    ids["lab"]["refund_txn"] = pick(lab_x.body, "balance_transaction") or "txn_PLABVERIFYnone"
+    ids["live"]["refund_txn"] = pick(live_x.body, "balance_transaction") or "txn_PLABVERIFYnone"
+    both(
+        "retrieve_balance_transaction", "BalanceTransaction.retrieve of the refund",
+        lambda t, i: call(t, "GET", f"/balance_transactions/{i['refund_txn']}"),
+        consumed=("fee", "currency"),
+        equal=("object", "type", "status", "amount", "fee", "net", "currency", "fee_details",
+               "reporting_category", "balance_type", "description", "exchange_rate"),
     )
     both(
         "create_refund", "Refund.create above the unrefunded amount (error)",
@@ -612,11 +623,181 @@ def run_stripe(env: dict[str, str], run_id: str, lab: Target, live: Target) -> l
         lambda t, i: call(t, "POST", "/customers", {}, auth=False),
         error_fields=("error.type",),
     )
+    for role, capture_method in (("intent_auto", None), ("intent_sync", "automatic")):
+        lab_x, live_x = both(
+            "create_payment_intent",
+            f"PaymentIntent.create off-session, capture_method {capture_method or 'default'}",
+            lambda t, i, method=capture_method, name=role: call(t, "POST", "/payment_intents", {
+                "amount": 12000, "currency": "eur", "customer": i["customer"],
+                "payment_method": i["payment_method"], "off_session": True, "confirm": True,
+                "capture_method": method, "payment_method_types": ["card"],
+                "metadata": metadata,
+            }, idempotency=name),
+            consumed=PI_CONSUMED,
+            equal=("object", "status", "amount", "amount_capturable", "amount_received",
+                   "capture_method", "currency", "metadata"),
+        )
+        ids["lab"][role] = lab_x.body.get("id", "")
+        ids["live"][role] = live_x.body.get("id", "")
+    lab_x, live_x = both(
+        "create_payment_intent", "PaymentIntent.create with a declined card (error)",
+        lambda t, i: call(t, "POST", "/payment_intents", {
+            "amount": 1500, "currency": "eur", "payment_method": "pm_card_chargeDeclined",
+            "confirm": True, "payment_method_types": ["card"], "metadata": metadata,
+        }, idempotency="declined-1"),
+        error_fields=STRIPE_ERROR + ("error.decline_code", "error.message", "error.advice_code",
+                                     "error.payment_intent.status",
+                                     "error.payment_intent.payment_method",
+                                     "error.payment_intent.last_payment_error.code",
+                                     "error.payment_intent.last_payment_error.message",
+                                     "error.payment_method.card.last4"),
+    )
+    ids["lab"]["intent_declined"] = pick(lab_x.body, "error.payment_intent.id") or ""
+    ids["live"]["intent_declined"] = pick(live_x.body, "error.payment_intent.id") or ""
+    results.extend(compare_stripe_events(call, ids, lab, live, run_started))
     run_stripe_billing(call, both, ids, tag, live)
     results.append(Comparison(
         "stripe", "create_transfer", "Transfer.create", "not_verified",
         notes=["Stripe Connect is not configured on the test account (excluded by STA-51)"],
     ))
+    return results
+
+
+#: The payment events the Lab sends (STA-70), compared with ``GET /v1/events`` of the run.
+STRIPE_EVENT_TYPES = (
+    "payment_intent.created", "payment_intent.amount_capturable_updated",
+    "payment_intent.succeeded", "payment_intent.canceled", "payment_intent.payment_failed",
+    "charge.succeeded", "charge.captured", "charge.updated", "charge.failed", "charge.refunded",
+    "refund.created", "refund.updated", "charge.refund.updated",
+)
+#: The intents of the run, by role: the events of each are compared type by type.
+EVENT_ROLES = {"intent": "manual hold, partial capture, partial refund",
+               "intent2": "manual hold, canceled",
+               "intent_auto": "automatic_async capture (default)",
+               "intent_sync": "automatic capture", "intent_declined": "declined card"}
+#: Fields of ``data.object`` the API reads (payments/stripe_webhook_service.py on main and
+#: payments/collection_fee_delivery.py on fix/4003-collection-fee-port).
+EVENT_CONSUMED = {
+    "payment_intent": ("data.object.id", "data.object.amount_received", "data.object.currency",
+                       "data.object.metadata", "data.object.latest_charge"),
+    "charge": ("data.object.id", "data.object.payment_intent", "data.object.currency",
+               "data.object.amount_refunded", "data.object.balance_transaction"),
+    "refund": ("data.object.id", "data.object.payment_intent", "data.object.charge"),
+}
+EVENT_EQUAL = ("object", "type", "livemode", "pending_webhooks", "data.object.object",
+               "data.object.status", "data.object.amount", "data.object.currency",
+               "data.object.metadata", "data.object.livemode")
+EVENT_EQUAL_BY_OBJECT = {
+    "payment_intent": ("data.object.amount_capturable", "data.object.amount_received",
+                       "data.object.capture_method", "data.object.cancellation_reason",
+                       "data.object.payment_method_types", "data.object.confirmation_method",
+                       "data.object.last_payment_error.code",
+                       "data.object.last_payment_error.decline_code",
+                       "data.object.last_payment_error.message"),
+    "charge": ("data.object.captured", "data.object.amount_captured",
+               "data.object.amount_refunded", "data.object.refunded", "data.object.paid",
+               "data.object.disputed", "data.object.failure_code",
+               "data.object.failure_message", "data.object.outcome.type",
+               "data.object.outcome.network_status", "data.object.outcome.reason",
+               "data.object.outcome.seller_message",
+               "data.object.payment_method_details.type",
+               "data.object.payment_method_details.card.brand",
+               "data.object.payment_method_details.card.last4",
+               "data.object.payment_method_details.card.funding",
+               "data.object.payment_method_details.card.amount_authorized"),
+    "refund": ("data.object.reason", "data.object.destination_details.type",
+               "data.object.destination_details.card.reference_status",
+               "data.object.destination_details.card.reference_type"),
+}
+
+
+def compare_stripe_events(call: Callable[..., Exchange], ids: dict[str, dict[str, str]],
+                          lab: Target, live: Target, run_started: int) -> list[Comparison]:
+    """The webhook events of the run's payments: the Lab's (recorded, not sent: no endpoint
+    is configured in the in-process Lab) against those test mode generated, read with
+    ``GET /v1/events``. No webhook endpoint is registered on the account.
+
+    Events are paired by intent role and type. ``/v1/events`` renders them in the account's
+    default API version, the Lab in the endpoint's (``2026-02-25.clover``): ``api_version`` is
+    compared as a type only, and fields only one of the two versions has show up as live-only.
+    """
+    results: list[Comparison] = []
+    roles = {side: {ids[side].get(role): role for role in EVENT_ROLES if ids[side].get(role)}
+             for side in ("lab", "live")}
+
+    def role_of(side: str, event: dict[str, Any]) -> str | None:
+        data_object = event["data"]["object"]
+        owner = data_object["id"] if data_object["object"] == "payment_intent" else (
+            data_object.get("payment_intent"))
+        return roles[side].get(owner)
+
+    def live_events() -> list[dict[str, Any]]:
+        found: list[dict[str, Any]] = []
+        query: dict[str, Any] = {"created[gte]": run_started, "limit": 100,
+                                 "types": list(STRIPE_EVENT_TYPES)}
+        while True:
+            page = call(live, "GET", "/events", query).body or {}
+            found.extend(page.get("data") or [])
+            if not page.get("has_more") or not page.get("data"):
+                return found
+            query["starting_after"] = page["data"][-1]["id"]
+
+    def grouped(side: str, events: list[dict[str, Any]]) -> dict[str, list[dict[str, Any]]]:
+        by_role: dict[str, list[dict[str, Any]]] = {}
+        for event in sorted(events, key=lambda e: e["created"]):
+            role = role_of(side, event)
+            if role:
+                by_role.setdefault(role, []).append(event)
+        return by_role
+
+    lab_events = grouped("lab", lab.client.lab_runtime.stripe_webhooks.events())
+    # Stripe adds charge.updated (balance transaction) and refund.updated (acquirer reference)
+    # seconds after the request: wait until the live side has as many events as the Lab.
+    expected = sum(len(events) for events in lab_events.values())
+    live_grouped: dict[str, list[dict[str, Any]]] = {}
+    for _ in range(30):
+        live_grouped = grouped("live", live_events())
+        if sum(len(events) for events in live_grouped.values()) >= expected:
+            break
+        time.sleep(3)
+
+    for role, description in EVENT_ROLES.items():
+        lab_types = [e["type"] for e in lab_events.get(role, [])]
+        live_types = [e["type"] for e in live_grouped.get(role, [])]
+        sequence = Comparison("stripe", "webhook_events", f"event sequence: {description}",
+                              "match", notes=[f"live: {', '.join(live_types) or '-'}"])
+        if sorted(lab_types) != sorted(live_types):
+            sequence.differences.append(f"Lab {lab_types}, live {live_types}")
+            sequence.verdict = "differs"
+        results.append(sequence)
+        live_by_type: dict[str, list[dict[str, Any]]] = {}
+        for event in live_grouped.get(role, []):
+            live_by_type.setdefault(event["type"], []).append(event)
+        for event in lab_events.get(role, []):
+            twins = live_by_type.get(event["type"]) or []
+            if not twins:
+                continue
+            twin = twins.pop(0)
+            kind = event["data"]["object"]["object"]
+            result = compare_json(
+                "stripe", "webhook_events", f"{event['type']} ({description})",
+                Exchange(200, event, ""), Exchange(200, twin, ""),
+                consumed=("id", "type", "created", "data.object") + EVENT_CONSUMED.get(kind, ()),
+                equal=EVENT_EQUAL + EVENT_EQUAL_BY_OBJECT.get(kind, ()),
+            )
+            result.operation = f"event:{event['type']}"
+            lab_previous = sorted(event["data"].get("previous_attributes") or {})
+            live_previous = sorted(twin["data"].get("previous_attributes") or {})
+            if ("previous_attributes" in event["data"]) != ("previous_attributes" in twin["data"]):
+                result.differences.append("data.previous_attributes present on one side only")
+            if lab_previous != live_previous:
+                result.differences.append(
+                    f"previous_attributes keys: Lab {lab_previous}, live {live_previous}")
+            result.notes.append(f"api_version: live {twin.get('api_version')} (account default,"
+                                f" rendered by /v1/events), Lab {event.get('api_version')}")
+            if result.differences:
+                result.verdict = "differs"
+            results.append(result)
     return results
 
 

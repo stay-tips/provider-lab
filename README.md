@@ -60,7 +60,7 @@ the container is recreated.
 | Channex | Implemented: whole property, inventory, ARI, channels, Messages app, webhooks | HTTP JSON | `/channex/api/v1` | 93 |
 | OpenAPI SDI | Implemented | HTTP JSON/XML + OAuth | `/sdi` | 10 workflows / 13 routes |
 | Turismo5 / ROSS1000 | Implemented | SOAP 1.1/WSDL | `/turismo5/service` | 2 |
-| Stripe | Implemented: payments, refunds, balance transactions, invoices, Billing Portal sessions | HTTP form/JSON | `/stripe/v1` | 11 |
+| Stripe | Implemented: payments, refunds, balance transactions, invoices, Billing Portal sessions, webhooks to the API | HTTP form/JSON | `/stripe/v1` | 11 |
 | AlloggiatiWeb | Implemented from official manuals/tables | SOAP 1.1/1.2 + WSDL | `/alloggiati/service.asmx` | 13 |
 | OpenAPI e-signature | Implemented | HTTP JSON/PDF | `/esignature` | 3 |
 | AirROI | Implemented | HTTP JSON | `/airroi/v1` | 20 |
@@ -275,14 +275,80 @@ resource as Stripe test mode does with API version `2026-02-25.clover`, defaults
   session); its `url` is a Lab page with the link back to `return_url`.
 - **Balance transactions.** Capturing a charge (automatic or `PaymentIntent.capture`) creates its
   `txn_` on the captured amount, with the fee test mode charged on `pm_card_visa` (3.15% +
-  €0.25), `status: pending` and `available_on` seven days later at midnight UTC. The API learns
-  the id from the charge webhook, which the Lab does not send yet: read it in the `charges` of
-  `GET /api/providers/stripe/state` (management app).
+  €0.25), `status: pending` and `available_on` seven days later at midnight UTC. A refund
+  creates its own `txn_` (`type: refund`). The API learns the charge's `txn_` from the webhook
+  events below.
 
 In the Stripe run the invoices are issued with `InvoiceItem.create` + `Invoice.create`
 (`auto_advance=false`, so Stripe never charges) + finalize, the second paid out of band (no money
 moves); the open one is voided at the end. The Billing Portal step creates only a session, with
 `return_url` `https://example.com/plab-verify`.
+
+### Stripe: webhook events to the API (STA-70)
+
+The Lab sends the API the events Stripe test mode emits for the payments it simulates, signed
+like Stripe and retried until the API answers 2xx (`src/provider_lab/providers/stripe/webhooks.py`).
+Each event is the whole object in `data.object`, with `api_version` `2026-02-25.clover` and
+`livemode: false`. The header is `Stripe-Signature: t=…,v1=…`, so `stripe.Webhook.construct_event`
+accepts it.
+
+| Lab operation | Events, in order |
+|---|---|
+| `PaymentIntent.create` manual hold | `payment_intent.created`, `charge.succeeded`, `payment_intent.amount_capturable_updated` |
+| `PaymentIntent.capture` | `charge.captured` (with `balance_transaction`), `payment_intent.succeeded` |
+| `PaymentIntent.create` automatic (default `automatic_async`) | `payment_intent.created`, `charge.succeeded` (`balance_transaction: null`), `payment_intent.succeeded`, `charge.updated` (with `balance_transaction`) |
+| `PaymentIntent.create` `capture_method=automatic` | `payment_intent.created`, `charge.succeeded` (with `balance_transaction`), `payment_intent.succeeded` |
+| `PaymentIntent.create` with `pm_card_chargeDeclined` | HTTP 402 `card_error`; `payment_intent.created`, `charge.failed`, `payment_intent.payment_failed` |
+| `PaymentIntent.cancel` | `payment_intent.canceled` |
+| `Refund.create` | `refund.created`, `charge.refunded`, `refund.updated`, `charge.refund.updated` |
+
+All 13 event types were compared with `GET /v1/events` of synthetic payments on test mode on
+2026-12-25, without registering any webhook endpoint (`scripts/verify_live.py --live`), and all
+13 matched. Stripe emits no event for customers, SetupIntents or invoices here, and the Lab
+emits none either. It does not simulate Checkout Sessions, disputes or Connect transfers.
+
+**Local setup.** Use the same *synthetic* secret on both sides, never the secret of a real Stripe
+endpoint:
+
+```bash
+# Lab
+PROVIDER_LAB_STRIPE_WEBHOOK_URL=http://127.0.0.1:8080/v1/webhooks/stripe \
+PROVIDER_LAB_STRIPE_WEBHOOK_SECRET=whsec_provider_lab_local .venv/bin/provider-lab
+# API (.env.local): STRIPE_API_BASE=http://127.0.0.1:9090/stripe
+#                   STRIPE_WEBHOOK_SECRET=whsec_provider_lab_local
+```
+
+Or set it at runtime on the management port:
+
+```bash
+curl -X PUT http://127.0.0.1:9091/api/providers/stripe/webhooks/endpoint \
+  -H 'content-type: application/json' \
+  -d '{"url": "http://127.0.0.1:8080/v1/webhooks/stripe", "secret": "whsec_provider_lab_local"}'
+curl http://127.0.0.1:9091/api/providers/stripe/webhooks/deliveries            # events and outcome
+curl 'http://127.0.0.1:9091/api/providers/stripe/webhooks/deliveries?type=charge.updated'
+curl http://127.0.0.1:9091/api/providers/stripe/webhooks/deliveries/<evt_id>   # body and attempts
+curl -X POST http://127.0.0.1:9091/api/providers/stripe/webhooks/deliveries/<evt_id>/resend
+```
+
+The secret is never returned. The endpoint body also takes `enabled_events` (`["*"]`,
+`["charge.*"]`, …) and `retry_schedule_seconds`. The default schedule is `10,60,300`
+(`PROVIDER_LAB_STRIPE_WEBHOOK_RETRY_SCHEDULE`), so four attempts in all. Delivery statuses are:
+
+- `pending`: queued, not tried yet;
+- `retrying`: an attempt failed and another is scheduled;
+- `delivered`: the API answered 2xx;
+- `failed`: every attempt failed;
+- `skipped`: never sent, with the reason (no endpoint, no secret, or the type is not enabled).
+
+A manual resend always makes one attempt now. Events are delivered one at a time, in order, and
+a failing event does not hold back the next ones. Event ids (`evt_…`) are unique across Lab
+restarts, because the API drops an event id it has already seen. `POST /api/reset` clears the
+events but keeps the endpoint.
+
+**Delivery check against the API.** `tests/test_stripe_webhooks_api.py` is opt-in. With the API
+running on the synthetic secret, set `PROVIDER_LAB_API_WEBHOOK_URL` and
+`PROVIDER_LAB_API_WEBHOOK_SECRET` and run it. It checks that the API accepts the Lab's signature
+and answers 401 `stripe_signature_invalid` to a wrong one.
 
 ## Contract references
 

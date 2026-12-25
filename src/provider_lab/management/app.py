@@ -5,6 +5,9 @@ from fastapi.responses import FileResponse, HTMLResponse, Response
 from fastapi.staticfiles import StaticFiles
 
 from provider_lab.management.routes import create_router
+from provider_lab.providers.stripe.management import (
+    create_router as create_stripe_webhooks_router,
+)
 from provider_lab.runtime import Runtime
 
 
@@ -18,6 +21,7 @@ def create_management_app(runtime: Runtime) -> FastAPI:
     )
     app.state.runtime = runtime
     app.include_router(create_router(runtime))
+    app.include_router(create_stripe_webhooks_router(runtime))
 
     frontend_dist = Path(runtime.settings.frontend_dist)
     assets = frontend_dist / "assets"

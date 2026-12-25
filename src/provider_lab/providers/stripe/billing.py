@@ -65,6 +65,33 @@ def balance_transaction(
     }
 
 
+def refund_balance_transaction(
+    transaction_id: str, *, amount: int, currency: str, source: str, created: int
+) -> dict[str, Any]:
+    """The ``balance_transaction`` of a card refund (``type: refund``): the refunded amount
+    leaves the balance and Stripe keeps its processing fee (no fee on the refund itself);
+    pending until the same day as a charge (observed on test mode, 2026-12-25)."""
+    day = datetime.fromtimestamp(created, UTC).replace(hour=0, minute=0, second=0, microsecond=0)
+    return {
+        "id": transaction_id,
+        "object": "balance_transaction",
+        "amount": -amount,
+        "available_on": int((day + timedelta(days=AVAILABLE_AFTER_DAYS)).timestamp()),
+        "balance_type": "payments",
+        "created": created,
+        "currency": currency,
+        "description": "REFUND FOR CHARGE",
+        "exchange_rate": None,
+        "fee": 0,
+        "fee_details": [],
+        "net": -amount,
+        "reporting_category": "refund",
+        "source": source,
+        "status": "pending",
+        "type": "refund",
+    }
+
+
 def invoice_number_prefix(customer_id: str) -> str:
     """Stripe numbers invoices ``<8 hex>-<sequence>``, the prefix being fixed per customer."""
     return hashlib.sha256(customer_id.encode("utf-8")).hexdigest()[:8].upper()

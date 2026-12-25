@@ -42,6 +42,12 @@ verification:
       provider_api_version: "2026-02-25.clover"
       scope: "STA-66: Invoice.list, billing_portal.Session.create, BalanceTransaction.retrieve (25 steps, 0 differences)"
       report: "STA-66 final comment"
+    - date: "2026-12-25"
+      run: "20261225000937"
+      environment: "Stripe test mode (api.stripe.com, sk_test_ key, no Connect)"
+      provider_api_version: "2026-02-25.clover"
+      scope: "STA-70: whole Stripe surface again (objects now whole) plus automatic_async/automatic capture, declined card (402), refund balance transaction and the webhook events of every payment (58 steps: 57 match, 0 differences, Transfer.create not verified)"
+      report: "STA-70 final comment"
 
 # status: implemented | verified | not_simulated (see contracts/reference/channex/consumed-surface.yaml)
 operations:
@@ -60,7 +66,7 @@ operations:
   - { id: create_billing_portal_session, sdk: billing_portal.Session.create, method: POST, path: /billing_portal/sessions, status: verified, verified_on: "2026-12-24",
       lab_page: "GET /stripe/lab/billing_portal/{session_id} (the session url)" }
   - { id: retrieve_balance_transaction, sdk: BalanceTransaction.retrieve, method: GET, path: "/balance_transactions/{transaction_id}", status: verified, verified_on: "2026-12-24",
-      note: "created when the Lab captures a charge; its id is in the charges of GET /api/providers/stripe/state (management app). Used by api branch fix/4003-collection-fee-port, not on main yet" }
+      note: "created when the Lab captures a charge (type charge) or refunds it (type refund); the API learns the id from charge.captured / charge.updated (webhooks below). Used by api branch fix/4003-collection-fee-port, not on main yet" }
 
   # Called by api main but not simulated: known gaps, reported by scripts/check_api_surface.py.
   - { id: create_checkout_session, sdk: checkout.Session.create, method: POST, path: /checkout/sessions, status: not_simulated,
@@ -88,14 +94,49 @@ operations:
   - { id: retrieve_billing_portal_configuration, sdk: billing_portal.Configuration.retrieve, method: GET, path: "/billing_portal/configurations/{configuration_id}", status: not_simulated,
       reason: "host subscription billing (marketplace_billing.py); outside STA-12 scope" }
 
+# STA-70: the Lab sends the payment events to the API (src/provider_lab/providers/stripe/webhooks.py),
+# signed like Stripe, retried until a 2xx. The shapes were compared with GET /v1/events of the
+# run's synthetic payments on test mode (no webhook endpoint registered on the account): every
+# event below matched (scripts/verify_live.py, run 20261225000937). /v1/events renders events in
+# the account's default version (2023-10-16); the Lab sends them in 2026-02-25.clover, the
+# version of an endpoint created for the API. The only field that differs between the two is
+# `invoice` on PaymentIntent and Charge (2023-10-16 only).
 webhooks:
   signature_header: Stripe-Signature
-  algorithm: "HMAC-SHA256 over timestamp.payload"
-  consumed_events:
-    - payment_intent.succeeded
-    - payment_intent.payment_failed
-    - payment_intent.canceled
-    - charge.refunded
-    - transfer.created
-    - transfer.paid
-    - transfer.failed
+  algorithm: "t=<unix time>,v1=<hex HMAC-SHA256 of '<t>.<raw body>'> with the endpoint secret"
+  api_version: "2026-02-25.clover"
+  lab_configuration:
+    settings: [PROVIDER_LAB_STRIPE_WEBHOOK_URL, PROVIDER_LAB_STRIPE_WEBHOOK_SECRET, PROVIDER_LAB_STRIPE_WEBHOOK_RETRY_SCHEDULE]
+    control_api: "PUT /api/providers/stripe/webhooks/endpoint; GET /api/providers/stripe/webhooks/deliveries; POST /api/providers/stripe/webhooks/deliveries/{event_id}/resend"
+  api_consumer:
+    - "../api/payments/stripe_webhook_service.py (main): payment_intent.succeeded, payment_intent.payment_failed, charge.refunded, checkout.session.completed, charge.dispute.created, charge.dispute.funds_withdrawn, charge.dispute.funds_reinstated"
+    - "../api/payments/collection_fee_delivery.py (branch fix/4003-collection-fee-port, api#4003): charge.succeeded, charge.updated (balance_transaction)"
+    - "../api/payments/webhooks.py (main): transfer events on /webhooks/stripe/payout (Connect, not simulated)"
+  # Sequences observed on test mode, in the order the Lab sends them.
+  sequences:
+    manual_hold: [payment_intent.created, charge.succeeded, payment_intent.amount_capturable_updated]
+    capture: [charge.captured, payment_intent.succeeded]          # balance_transaction on charge.captured; no charge.updated
+    automatic_async: [payment_intent.created, charge.succeeded, payment_intent.succeeded, charge.updated]  # Stripe's default: balance_transaction only on charge.updated
+    automatic: [payment_intent.created, charge.succeeded, payment_intent.succeeded]  # balance_transaction already on charge.succeeded
+    declined: [payment_intent.created, charge.failed, payment_intent.payment_failed]  # pm_card_chargeDeclined, HTTP 402 card_error
+    cancel: [payment_intent.canceled]
+    refund: [refund.created, charge.refunded, refund.updated, charge.refund.updated]
+  events:
+    - { type: payment_intent.created, status: verified, verified_on: "2026-12-25" }
+    - { type: payment_intent.amount_capturable_updated, status: verified, verified_on: "2026-12-25" }
+    - { type: payment_intent.succeeded, status: verified, verified_on: "2026-12-25", api_handles: true }
+    - { type: payment_intent.payment_failed, status: verified, verified_on: "2026-12-25", api_handles: true }
+    - { type: payment_intent.canceled, status: verified, verified_on: "2026-12-25" }
+    - { type: charge.succeeded, status: verified, verified_on: "2026-12-25", api_handles: "fix/4003-collection-fee-port" }
+    - { type: charge.captured, status: verified, verified_on: "2026-12-25" }
+    - { type: charge.updated, status: verified, verified_on: "2026-12-25", api_handles: "fix/4003-collection-fee-port" }
+    - { type: charge.failed, status: verified, verified_on: "2026-12-25" }
+    - { type: charge.refunded, status: verified, verified_on: "2026-12-25", api_handles: true }
+    - { type: refund.created, status: verified, verified_on: "2026-12-25" }
+    - { type: refund.updated, status: verified, verified_on: "2026-12-25" }
+    - { type: charge.refund.updated, status: verified, verified_on: "2026-12-25" }
+  not_simulated:
+    - { type: checkout.session.completed, reason: "Checkout Sessions are not simulated (see create_checkout_session)" }
+    - { type: "charge.dispute.*", reason: "disputes are not simulated" }
+    - { type: "transfer.*", reason: "Stripe Connect is not configured on the test account" }
+    - { type: "customer.*, setup_intent.*, payment_method.attached, invoice*, billing_portal.*", reason: "not payment events; the API ignores them" }
